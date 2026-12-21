@@ -497,21 +497,22 @@ async function writeSnapshot(
   row: { id: string; name?: string; slug: string },
   agg: SlugAggregate
 ): Promise<void> {
-  const { error } = await sb.from('project_traffic').upsert(
-    {
-      id: row.id,
-      // sem name no payload, o upsert preserva o nome já cadastrado
-      ...(row.name ? { name: row.name } : {}),
-      slug: row.slug,
-      site_visits: agg.siteVisits,
-      previous_visits: agg.previousVisits,
-      free_trials: agg.freeTrials,
-      paid_conversions: agg.paidConversions,
-      avg_time_on_page: agg.avgTimeOnPage,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'slug' }
-  );
+  const metrics = {
+    site_visits: agg.siteVisits,
+    previous_visits: agg.previousVisits,
+    free_trials: agg.freeTrials,
+    paid_conversions: agg.paidConversions,
+    avg_time_on_page: agg.avgTimeOnPage,
+    updated_at: new Date().toISOString(),
+  };
+
+  // Sem `name`, usa UPDATE para preservar o nome já cadastrado sem violar NOT NULL no INSERT do upsert.
+  const { error } = row.name
+    ? await sb
+        .from('project_traffic')
+        .upsert({ id: row.id, name: row.name, slug: row.slug, ...metrics }, { onConflict: 'slug' })
+    : await sb.from('project_traffic').update(metrics).eq('slug', row.slug);
+
   if (error) warnOnce('project_traffic.snapshot', error);
 }
 

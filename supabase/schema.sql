@@ -178,3 +178,21 @@ drop policy if exists "Equipe autenticada gerencia dedup de prospects" on public
 create policy "Equipe autenticada gerencia dedup de prospects"
   on public.prospect_dedup for all
   to authenticated using (true) with check (true);
+
+-- 11. Permissões explícitas de schema, tabelas e sequências (projetos Supabase recentes)
+grant usage on schema public to anon, authenticated, service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant select, insert, update, delete on
+  public.profiles,
+  public.clients,
+  public.client_notes,
+  public.activities,
+  public.ad_campaigns,
+  public.project_traffic,
+  public.tracking_events,
+  public.prospect_dedup
+to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+grant insert on public.tracking_events to anon;
+grant usage, select on sequence public.tracking_events_id_seq to anon;
