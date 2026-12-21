@@ -13,6 +13,14 @@ interface KanbanColumnProps {
   onQuickAdd: (stageId: StageId) => void;
 }
 
+const STAGE_DOT_COLORS: Record<StageId, string> = {
+  prospeccao: '#38BDF8',
+  qualificacao: '#A78BFA',
+  proposta: '#FBBF24',
+  negociacao: '#FB7185',
+  fechado: '#A3E635',
+};
+
 export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   stage,
   clients,
@@ -28,36 +36,33 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   });
 
   const totalValue = clients.reduce((sum, c) => sum + c.value, 0);
-  const isWonStage = stage.id === 'fechado';
 
   return (
     <div
       ref={setNodeRef}
       className={`flex w-[288px] shrink-0 flex-col rounded-xl border transition-colors ${
         isOver
-          ? 'border-[#2563EB] bg-[#EFF6FF]/50'
-          : 'border-[#E2E8F0] bg-[#F1F5F9]/60'
+          ? 'border-[#A3E635] bg-[#A3E635]/5'
+          : 'border-[#222226] bg-[#0E0E11]'
       }`}
     >
       {/* Column Header */}
-      <div className="flex items-start justify-between border-b border-[#E2E8F0] bg-white px-3.5 py-3 rounded-t-xl">
+      <div className="flex items-start justify-between border-b border-[#222226] bg-[#141417] px-3.5 py-3 rounded-t-xl">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span
-              className={`h-2 w-2 shrink-0 rounded-full ${
-                isWonStage ? 'bg-[#0F172A]' : 'bg-[#2563EB]'
-              }`}
-              style={{ opacity: Math.max(0.25, stage.probability / 100) }}
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: STAGE_DOT_COLORS[stage.id] }}
             />
-            <h3 className="truncate text-[13px] font-semibold text-[#0F172A]">
+            <h3 className="truncate text-[13px] font-semibold text-[#FAFAFA]">
               {stage.title}
             </h3>
-            <span className="font-tabular rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[11px] font-medium text-[#475569]">
+            <span className="font-tabular rounded bg-[#18181B] px-1.5 py-0.5 text-[11px] font-medium text-[#A1A1AA]">
               {clients.length}
             </span>
           </div>
-          <div className="mt-1 flex items-center gap-2 text-[11px] text-[#64748B]">
-            <span className="font-tabular font-medium text-[#334155]">
+          <div className="mt-1 flex items-center gap-2 text-[11px] text-[#71717A]">
+            <span className="font-tabular font-medium text-[#E4E4E7]">
               {formatBRL(totalValue)}
             </span>
             <span aria-hidden="true">·</span>
@@ -70,7 +75,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
           onClick={() => onQuickAdd(stage.id)}
           title={`Adicionar cliente em ${stage.title}`}
           aria-label={`Adicionar cliente em ${stage.title}`}
-          className="rounded-md p-1 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+          className="rounded-md p-1 text-[#A1A1AA] transition-colors hover:bg-[#18181B] hover:text-[#A3E635]"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -92,7 +97,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
         </SortableContext>
 
         {clients.length === 0 && (
-          <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#CBD5E1] px-3 text-center text-xs text-[#94A3B8]">
+          <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-[#27272A] px-3 text-center text-xs text-[#71717A]">
             Arraste contas para {stage.title}
           </div>
         )}

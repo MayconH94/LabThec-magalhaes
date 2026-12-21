@@ -70,7 +70,7 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-[#0F172A]/30 backdrop-blur-[1px]"
+        className="fixed inset-0 bg-black/70 backdrop-blur-[1px]"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -78,14 +78,14 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-client-title"
-        className="relative z-10 w-full max-w-lg rounded-xl border border-[#E2E8F0] bg-white shadow-2xl"
+        className="relative z-10 w-full max-w-lg rounded-xl border border-[#222226] bg-[#111113] shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-[#E2E8F0] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[#222226] px-6 py-4">
           <div>
-            <h2 id="new-client-title" className="text-base font-semibold text-[#0F172A]">
+            <h2 id="new-client-title" className="text-base font-semibold text-[#FAFAFA]">
               Novo cliente B2B
             </h2>
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[#71717A]">
               Cadastre uma nova oportunidade no funil comercial.
             </p>
           </div>
@@ -93,7 +93,7 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar modal"
-            className="rounded-md p-1.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+            className="rounded-md p-1.5 text-[#A1A1AA] hover:bg-[#18181B] hover:text-[#FAFAFA]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -102,7 +102,7 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Nome da empresa *
               </label>
               <input
@@ -111,12 +111,12 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
                 value={company}
                 onChange={(e) => setCompany(e.target.value)}
                 placeholder="Ex.: Horizonte Transportes S.A."
-                className="mt-1 h-9 w-full rounded-md border border-[#E2E8F0] px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Contato principal *
               </label>
               <input
@@ -125,12 +125,12 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
                 value={contactName}
                 onChange={(e) => setContactName(e.target.value)}
                 placeholder="Ex.: Mariana Vasconcelos"
-                className="mt-1 h-9 w-full rounded-md border border-[#E2E8F0] px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Cargo
               </label>
               <input
@@ -138,12 +138,12 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
                 value={contactRole}
                 onChange={(e) => setContactRole(e.target.value)}
                 placeholder="Ex.: Diretor Comercial"
-                className="mt-1 h-9 w-full rounded-md border border-[#E2E8F0] px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Valor estimado (BRL)
               </label>
               <input
@@ -152,18 +152,18 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
                 step={500}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                className="font-tabular mt-1 h-9 w-full rounded-md border border-[#E2E8F0] px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="font-tabular mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Etapa inicial
               </label>
               <select
                 value={stageId}
                 onChange={(e) => setStageId(e.target.value as StageId)}
-                className="mt-1 h-9 w-full rounded-md border border-[#E2E8F0] bg-white px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               >
                 {PIPELINE_STAGES.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -174,25 +174,25 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Segmento
               </label>
               <input
                 type="text"
                 value={segment}
                 onChange={(e) => setSegment(e.target.value)}
-                className="mt-1 h-9 w-full rounded-md border border-[#E2E8F0] px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Prioridade
               </label>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as Priority)}
-                className="mt-1 h-9 w-full rounded-md border border-[#E2E8F0] bg-white px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               >
                 <option value="alta">Alta</option>
                 <option value="media">Média</option>
@@ -201,13 +201,13 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Responsável
               </label>
               <select
                 value={ownerId}
                 onChange={(e) => setOwnerId(e.target.value)}
-                className="mt-1 h-9 w-full rounded-md border border-[#E2E8F0] bg-white px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               >
                 {owners.map((o) => (
                   <option key={o.id} value={o.id}>
@@ -218,19 +218,19 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Previsão de fechamento
               </label>
               <input
                 type="date"
                 value={expectedClose}
                 onChange={(e) => setExpectedClose(e.target.value)}
-                className="font-tabular mt-1 h-9 w-full rounded-md border border-[#E2E8F0] px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="font-tabular mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-[#475569]">
+              <label className="block text-xs font-medium text-[#A1A1AA]">
                 Próximo passo
               </label>
               <input
@@ -238,22 +238,22 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
                 value={nextStep}
                 onChange={(e) => setNextStep(e.target.value)}
                 placeholder="Ex.: Agendar diagnóstico com diretoria"
-                className="mt-1 h-9 w-full rounded-md border border-[#E2E8F0] px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                className="mt-1 h-9 w-full rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 border-t border-[#E2E8F0] pt-4">
+          <div className="flex items-center justify-end gap-2.5 border-t border-[#222226] pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md border border-[#E2E8F0] bg-white px-4 py-2 text-xs font-medium text-[#475569] hover:bg-[#F8FAFC]"
+              className="rounded-md border border-[#27272A] bg-[#141417] px-4 py-2 text-xs font-medium text-[#A1A1AA] hover:text-[#FAFAFA]"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="rounded-md bg-[#2563EB] px-4 py-2 text-xs font-medium text-white hover:bg-[#1D4ED8]"
+              className="rounded-md bg-[#A3E635] px-4 py-2 text-xs font-semibold text-[#09090B] hover:bg-[#BEF264]"
             >
               Criar cliente
             </button>

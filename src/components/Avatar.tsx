@@ -30,7 +30,7 @@ export const Avatar: React.FC<AvatarProps> = ({
         alt={name}
         title={name}
         onError={() => setImgError(true)}
-        className={`${SIZE_CLASSES[size]} shrink-0 rounded-full border border-[#E2E8F0] object-cover ${className}`}
+        className={`${SIZE_CLASSES[size]} shrink-0 rounded-full border border-[#27272A] object-cover ${className}`}
       />
     );
   }
@@ -39,7 +39,7 @@ export const Avatar: React.FC<AvatarProps> = ({
     <span
       title={name}
       aria-label={name}
-      className={`${SIZE_CLASSES[size]} inline-flex shrink-0 items-center justify-center rounded-full border border-[#E2E8F0] bg-[#F1F5F9] font-medium text-[#334155] select-none ${className}`}
+      className={`${SIZE_CLASSES[size]} inline-flex shrink-0 items-center justify-center rounded-full border border-[#27272A] bg-[#18181B] font-medium text-[#E4E4E7] select-none ${className}`}
     >
       {initials}
     </span>

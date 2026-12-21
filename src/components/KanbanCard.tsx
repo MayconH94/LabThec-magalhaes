@@ -56,21 +56,21 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
       onClick={() => {
         if (!isOverlay) onSelect(client);
       }}
-      className={`group rounded-lg border bg-white p-3.5 text-left transition-colors select-none ${
+      className={`group rounded-lg border bg-[#141417] p-3.5 text-left transition-colors select-none ${
         isOverlay
-          ? 'cursor-grabbing border-[#2563EB]/40 shadow-xl rotate-[1.5deg]'
+          ? 'cursor-grabbing border-[#A3E635]/60 shadow-2xl rotate-[1.5deg]'
           : isDragging
-          ? 'border-[#CBD5E1] bg-[#F8FAFC] opacity-40'
-          : 'cursor-grab border-[#E2E8F0] hover:border-[#CBD5E1] active:cursor-grabbing'
+          ? 'border-[#27272A] bg-[#0E0E11] opacity-40'
+          : 'cursor-grab border-[#222226] hover:border-[#3F3F46] active:cursor-grabbing'
       }`}
     >
-      {/* Header: Company & Value */}
+      {/* Header: Company */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <h4 className="truncate text-[13px] font-semibold text-[#0F172A] group-hover:text-[#1D4ED8]">
+          <h4 className="truncate text-[13px] font-semibold text-[#FAFAFA] group-hover:text-[#A3E635]">
             {client.company}
           </h4>
-          <p className="mt-0.5 truncate text-xs text-[#64748B]">
+          <p className="mt-0.5 truncate text-xs text-[#A1A1AA]">
             {client.contactName}
             {client.contactRole ? ` · ${client.contactRole}` : ''}
           </p>
@@ -79,12 +79,12 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
 
       {/* Monetary Value */}
       <div className="mt-2.5 flex items-baseline justify-between">
-        <span className="font-tabular text-[14px] font-semibold tracking-tight text-[#0F172A]">
+        <span className="font-tabular text-[14px] font-semibold tracking-tight text-[#FAFAFA]">
           {formatBRL(client.value)}
         </span>
         {client.notes.length > 0 && (
           <span
-            className="font-tabular inline-flex items-center gap-1 text-[11px] text-[#64748B]"
+            className="font-tabular inline-flex items-center gap-1 text-[11px] text-[#71717A]"
             title={`${client.notes.length} anotação(ões)`}
           >
             <MessageSquare className="h-3 w-3" />
@@ -94,14 +94,14 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
       </div>
 
       {/* Clean metadata separated by middle dot */}
-      <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[#64748B]">
+      <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[#71717A]">
         <span>{client.segment}</span>
         <span aria-hidden="true">·</span>
         <span
           className={
             client.priority === 'alta'
-              ? 'font-medium text-[#0F172A]'
-              : 'text-[#64748B]'
+              ? 'font-medium text-[#A3E635]'
+              : 'text-[#A1A1AA]'
           }
         >
           {getPriorityLabel(client.priority)}
@@ -112,14 +112,14 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
 
       {/* Next Step */}
       {client.nextStep && (
-        <div className="mt-2.5 flex items-start gap-1.5 rounded bg-[#F8FAFC] px-2 py-1.5 text-[11px] text-[#475569] border border-[#F1F5F9]">
-          <CornerDownRight className="mt-0.5 h-3 w-3 shrink-0 text-[#94A3B8]" />
+        <div className="mt-2.5 flex items-start gap-1.5 rounded bg-[#0E0E11] px-2 py-1.5 text-[11px] text-[#A1A1AA] border border-[#222226]">
+          <CornerDownRight className="mt-0.5 h-3 w-3 shrink-0 text-[#71717A]" />
           <span className="line-clamp-1">{client.nextStep}</span>
         </div>
       )}
 
       {/* Footer */}
-      <div className="mt-3 flex items-center justify-between border-t border-[#F1F5F9] pt-2.5">
+      <div className="mt-3 flex items-center justify-between border-t border-[#222226] pt-2.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <Avatar
             name={owner.name}
@@ -127,11 +127,11 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
             avatarUrl={owner.avatarUrl}
             size="xs"
           />
-          <span className="truncate text-[11px] font-medium text-[#475569]">
+          <span className="truncate text-[11px] font-medium text-[#A1A1AA]">
             {owner.shortName}
           </span>
         </div>
-        <span className="font-tabular text-[10px] text-[#94A3B8]">
+        <span className="font-tabular text-[10px] text-[#52525B]">
           #{client.id.replace('cli-', '')}
         </span>
       </div>

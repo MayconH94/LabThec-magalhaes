@@ -9,7 +9,8 @@ export type AgentOperationType =
   | 'add_client_note'
   | 'create_activity'
   | 'complete_activity'
-  | 'delete_client';
+  | 'delete_client'
+  | 'send_whatsapp_prospect';
 
 export interface AgentOperationPayload {
   clientId?: string;
@@ -31,6 +32,7 @@ export interface AgentOperationPayload {
   activityTitle?: string;
   activityType?: ActivityType;
   dueDate?: string;
+  whatsappMessage?: string;
 }
 
 export interface AgentOperation {

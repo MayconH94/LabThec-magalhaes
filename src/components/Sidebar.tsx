@@ -3,6 +3,7 @@ import {
   BarChart3,
   CheckSquare,
   Kanban,
+  LogOut,
   Megaphone,
   PanelLeftClose,
   PanelLeftOpen,
@@ -30,6 +31,7 @@ interface SidebarProps {
   closedWonValue: number;
   monthlyGoal: number;
   currentUser: Owner;
+  onLogout: () => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -55,6 +57,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   closedWonValue,
   monthlyGoal,
   currentUser,
+  onLogout,
 }) => {
   const goalProgress = Math.min(100, Math.round((closedWonValue / monthlyGoal) * 100));
 
@@ -62,16 +65,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const isCollapsed = !isMobile && collapsed;
 
     return (
-      <div className="flex h-full flex-col bg-white border-r border-[#E2E8F0]">
+      <div className="flex h-full flex-col bg-[#0E0E11] border-r border-[#222226]">
         {/* Header / Brand */}
         <div
-          className={`flex h-14 shrink-0 items-center border-b border-[#E2E8F0] ${
+          className={`flex h-14 shrink-0 items-center border-b border-[#222226] ${
             isCollapsed ? 'justify-center px-2' : 'justify-between px-4'
           }`}
         >
           {!isCollapsed && (
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#0F172A] text-white">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#A3E635] text-[#09090B]">
                 <svg
                   width="15"
                   height="15"
@@ -83,18 +86,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <path
                     d="M4 3.5V12.5H12"
                     stroke="currentColor"
-                    strokeWidth="2"
+                    strokeWidth="2.2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
-                  <circle cx="11.5" cy="4.5" r="1.5" fill="#2563EB" />
+                  <circle cx="11.5" cy="4.5" r="1.5" fill="#09090B" />
                 </svg>
               </div>
               <div className="min-w-0 leading-tight">
-                <span className="block truncate font-semibold tracking-tight text-[#0F172A] text-[14px]">
+                <span className="block truncate font-semibold tracking-tight text-[#FAFAFA] text-[14px]">
                   LabThec
                 </span>
-                <span className="block truncate text-[10px] font-medium uppercase tracking-wider text-[#64748B]">
+                <span className="block truncate text-[10px] font-medium uppercase tracking-wider text-[#A3E635]">
                   Magalhães
                 </span>
               </div>
@@ -106,7 +109,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={onCloseMobile}
               aria-label="Fechar menu"
-              className="rounded-md p-1.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+              className="rounded-md p-1.5 text-[#A1A1AA] hover:bg-[#18181B] hover:text-[#FAFAFA]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -116,7 +119,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onClick={onToggleCollapse}
               title={isCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
               aria-label={isCollapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
-              className="rounded-md p-1.5 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+              className="rounded-md p-1.5 text-[#A1A1AA] transition-colors hover:bg-[#18181B] hover:text-[#FAFAFA]"
             >
               {isCollapsed ? (
                 <PanelLeftOpen className="h-4 w-4" />
@@ -147,14 +150,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   isCollapsed ? 'justify-center px-2 py-2.5' : 'justify-between px-2.5 py-2'
                 } ${
                   isActive
-                    ? 'bg-[#EFF6FF] text-[#1D4ED8]'
-                    : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                    ? 'bg-[#A3E635]/12 text-[#BEF264] border border-[#A3E635]/20'
+                    : 'text-[#A1A1AA] border border-transparent hover:bg-[#18181B] hover:text-[#FAFAFA]'
                 }`}
               >
                 <span className="flex items-center gap-2.5 truncate">
                   <Icon
                     className={`h-4 w-4 shrink-0 ${
-                      isActive ? 'text-[#2563EB]' : 'text-[#64748B] group-hover:text-[#0F172A]'
+                      isActive ? 'text-[#A3E635]' : 'text-[#71717A] group-hover:text-[#FAFAFA]'
                     }`}
                   />
                   {!isCollapsed && <span className="truncate">{item.label}</span>}
@@ -164,8 +167,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span
                     className={`font-tabular ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium ${
                       isActive
-                        ? 'bg-[#DBEAFE] text-[#1D4ED8]'
-                        : 'bg-[#F1F5F9] text-[#64748B]'
+                        ? 'bg-[#A3E635]/20 text-[#BEF264]'
+                        : 'bg-[#18181B] text-[#A1A1AA]'
                     }`}
                   >
                     {count}
@@ -178,19 +181,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Monthly Goal (expanded only) */}
         {!isCollapsed && (
-          <div className="mx-3 mb-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+          <div className="mx-3 mb-3 rounded-lg border border-[#222226] bg-[#141417] p-3">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[#334155]">Meta mensal</span>
-              <span className="font-tabular font-semibold text-[#0F172A]">{goalProgress}%</span>
+              <span className="font-medium text-[#E4E4E7]">Meta mensal</span>
+              <span className="font-tabular font-semibold text-[#A3E635]">{goalProgress}%</span>
             </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#27272A]">
               <div
-                className="h-full rounded-full bg-[#2563EB] transition-all duration-300"
+                className="h-full rounded-full bg-[#A3E635] transition-all duration-300"
                 style={{ width: `${goalProgress}%` }}
               />
             </div>
-            <div className="mt-2 flex items-center justify-between text-[11px] text-[#64748B]">
-              <span className="font-tabular font-medium text-[#334155]">
+            <div className="mt-2 flex items-center justify-between text-[11px] text-[#71717A]">
+              <span className="font-tabular font-medium text-[#E4E4E7]">
                 {formatCompactBRL(closedWonValue)}
               </span>
               <span className="font-tabular">de {formatCompactBRL(monthlyGoal)}</span>
@@ -200,7 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {/* Footer User Profile */}
         <div
-          className={`border-t border-[#E2E8F0] p-3 ${
+          className={`border-t border-[#222226] p-3 ${
             isCollapsed ? 'flex justify-center' : 'flex items-center gap-2.5'
           }`}
         >
@@ -211,12 +214,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
             size="md"
           />
           {!isCollapsed && (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-medium text-[#0F172A]">
-                {currentUser.name}
-              </p>
-              <p className="truncate text-[11px] text-[#64748B]">{currentUser.role}</p>
-            </div>
+            <>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium text-[#FAFAFA]">
+                  {currentUser.name}
+                </p>
+                <p className="truncate text-[11px] text-[#71717A]">{currentUser.role}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sair da conta"
+                aria-label="Sair da conta"
+                className="rounded-md p-1.5 text-[#71717A] transition-colors hover:bg-[#18181B] hover:text-[#FB7185]"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -238,11 +252,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-[#0F172A]/30 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-black/60 backdrop-blur-[1px]"
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <aside className="relative z-10 w-64 max-w-[85vw] shadow-xl">
+          <aside className="relative z-10 w-64 max-w-[85vw] shadow-2xl">
             {renderContent(true)}
           </aside>
         </div>

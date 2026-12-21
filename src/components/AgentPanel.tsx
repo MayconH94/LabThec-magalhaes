@@ -32,10 +32,10 @@ interface AgentPanelProps {
 }
 
 const PLAYBOOKS = [
+  'Busque empresas sem site (ex: clínicas em Campinas), cadastre no CRM e prepare abordagem no WhatsApp',
   'Auditar funil e criar follow-ups para contas em negociação',
   'Priorizar fechamentos previstos para este mês',
   'Resumir gargalos e risco de carteira',
-  'Cadastrar nova conta de logística em qualificação (R$ 55.000)',
 ];
 
 export const AgentPanel: React.FC<AgentPanelProps> = ({
@@ -78,19 +78,19 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
   };
 
   const renderPanelContent = () => (
-    <div className="flex h-full flex-col bg-white border-l border-[#E2E8F0]">
+    <div className="flex h-full flex-col bg-[#0E0E11] border-l border-[#222226]">
       {/* Header */}
-      <div className="border-b border-[#E2E8F0] px-4 py-3.5">
+      <div className="border-b border-[#222226] px-4 py-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#EFF6FF] text-[#2563EB]">
+            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#A3E635]/15 text-[#A3E635]">
               <Bot className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-[13px] font-semibold text-[#0F172A]">
+              <h2 className="text-[13px] font-semibold text-[#FAFAFA]">
                 Agente Operacional
               </h2>
-              <p className="text-[11px] text-[#64748B]">
+              <p className="text-[11px] text-[#71717A]">
                 Execução direta no funil e atividades
               </p>
             </div>
@@ -100,21 +100,21 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Fechar painel do agente"
-            className="rounded-md p-1.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+            className="rounded-md p-1.5 text-[#A1A1AA] hover:bg-[#18181B] hover:text-[#FAFAFA]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Execution Policy Toggle */}
-        <div className="mt-3 flex items-center justify-between rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-1">
+        <div className="mt-3 flex items-center justify-between rounded-md border border-[#222226] bg-[#141417] p-1">
           <button
             type="button"
             onClick={() => onChangeMode('auto')}
             className={`flex-1 rounded py-1 text-[11px] font-medium transition-colors ${
               mode === 'auto'
-                ? 'bg-white text-[#0F172A] shadow-xs border border-[#E2E8F0]'
-                : 'text-[#64748B] hover:text-[#0F172A]'
+                ? 'bg-[#A3E635] text-[#09090B] font-semibold'
+                : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
             }`}
           >
             Automática
@@ -124,14 +124,14 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
             onClick={() => onChangeMode('review')}
             className={`flex-1 rounded py-1 text-[11px] font-medium transition-colors ${
               mode === 'review'
-                ? 'bg-white text-[#0F172A] shadow-xs border border-[#E2E8F0]'
-                : 'text-[#64748B] hover:text-[#0F172A]'
+                ? 'bg-[#A3E635] text-[#09090B] font-semibold'
+                : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
             }`}
           >
             Revisar antes
           </button>
         </div>
-        <p className="mt-1.5 text-[11px] text-[#64748B]">
+        <p className="mt-1.5 text-[11px] text-[#71717A]">
           {mode === 'auto'
             ? 'Ações rotineiras aplicam direto; fechar ganho e exclusões pedem aprovação.'
             : 'Todas as ações ficam pendentes para aprovação manual.'}
@@ -142,10 +142,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
         {messages.length === 0 && (
           <div className="space-y-3">
-            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 text-xs leading-relaxed text-[#475569]">
-              <p className="font-medium text-[#0F172A]">
-                Playbooks rápidos
-              </p>
+            <div className="rounded-lg border border-[#222226] bg-[#141417] p-3.5 text-xs leading-relaxed text-[#A1A1AA]">
+              <p className="font-medium text-[#FAFAFA]">Playbooks rápidos</p>
               <p className="mt-1">
                 Selecione uma rotina abaixo ou peça qualquer ação em linguagem natural.
               </p>
@@ -156,9 +154,9 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                   key={playbook}
                   type="button"
                   onClick={() => onSendMessage(playbook)}
-                  className="flex w-full items-center gap-2 rounded-md border border-[#E2E8F0] bg-white px-3 py-2 text-left text-xs text-[#334155] transition-colors hover:border-[#2563EB] hover:text-[#1D4ED8]"
+                  className="flex w-full items-center gap-2 rounded-md border border-[#222226] bg-[#141417] px-3 py-2 text-left text-xs text-[#E4E4E7] transition-colors hover:border-[#A3E635]/50 hover:text-[#A3E635]"
                 >
-                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#A3E635]" />
                   <span>{playbook}</span>
                 </button>
               ))}
@@ -180,8 +178,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               <div
                 className={`max-w-[92%] rounded-lg px-3.5 py-2.5 text-[13px] leading-relaxed ${
                   msg.role === 'user'
-                    ? 'bg-[#0F172A] text-white'
-                    : 'border border-[#E2E8F0] bg-[#F8FAFC] text-[#1E293B]'
+                    ? 'bg-[#A3E635] text-[#09090B] font-medium'
+                    : 'border border-[#222226] bg-[#141417] text-[#E4E4E7]'
                 }`}
               >
                 <p className="whitespace-pre-wrap">{msg.content}</p>
@@ -195,7 +193,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => onApproveAll(msg.id)}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#2563EB] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#1D4ED8]"
+                        className="inline-flex items-center gap-1 rounded-md bg-[#A3E635] px-2.5 py-1 text-[11px] font-semibold text-[#09090B] hover:bg-[#BEF264]"
                       >
                         <CheckCheck className="h-3 w-3" />
                         Aprovar todas ({pendingOps.length})
@@ -206,48 +204,57 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                   {msg.operations.map((op) => (
                     <div
                       key={op.id}
-                      className="rounded-lg border border-[#E2E8F0] bg-white p-3 text-xs"
+                      className="rounded-lg border border-[#222226] bg-[#141417] p-3 text-xs"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <p className="font-medium text-[#0F172A]">{op.summary}</p>
+                        <p className="font-medium text-[#FAFAFA]">{op.summary}</p>
                         {op.status === 'executed' && (
-                          <span className="shrink-0 rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[10px] font-medium text-[#1D4ED8]">
+                          <span className="shrink-0 rounded bg-[#A3E635]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#BEF264]">
                             Aplicada no CRM
                           </span>
                         )}
                         {op.status === 'rejected' && (
-                          <span className="shrink-0 rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-medium text-[#64748B]">
+                          <span className="shrink-0 rounded bg-[#18181B] px-1.5 py-0.5 text-[10px] font-medium text-[#71717A]">
                             Recusada
                           </span>
                         )}
                         {op.status === 'pending' && (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[#FEF3C7] px-1.5 py-0.5 text-[10px] font-medium text-[#92400E]">
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[#FBBF24]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#FBBF24]">
                             <ShieldAlert className="h-2.5 w-2.5" />
                             Pendente
                           </span>
                         )}
                       </div>
 
+                      {op.type === 'send_whatsapp_prospect' &&
+                        op.payload.whatsappMessage && (
+                          <div className="mt-2 rounded border border-[#222226] bg-[#0E0E11] p-2.5 text-[11px] leading-relaxed text-[#A1A1AA]">
+                            {op.payload.whatsappMessage}
+                          </div>
+                        )}
+
                       {op.status === 'pending' && (
                         <div className="mt-2.5 flex items-center gap-2">
                           <button
                             type="button"
                             onClick={() => onApproveOperation(msg.id, op.id)}
-                            className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-medium text-white ${
+                            className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold ${
                               op.type === 'delete_client'
-                                ? 'bg-[#DC2626] hover:bg-[#B91C1C]'
-                                : 'bg-[#2563EB] hover:bg-[#1D4ED8]'
+                                ? 'bg-[#E11D48] text-white hover:bg-[#BE123C]'
+                                : 'bg-[#A3E635] text-[#09090B] hover:bg-[#BEF264]'
                             }`}
                           >
                             <Check className="h-3 w-3" />
                             {op.type === 'delete_client'
                               ? 'Confirmar exclusão'
+                              : op.type === 'send_whatsapp_prospect'
+                              ? 'Enviar WhatsApp'
                               : 'Aprovar'}
                           </button>
                           <button
                             type="button"
                             onClick={() => onRejectOperation(msg.id, op.id)}
-                            className="rounded border border-[#E2E8F0] bg-white px-2.5 py-1 text-[11px] font-medium text-[#475569] hover:bg-[#F8FAFC]"
+                            className="rounded border border-[#27272A] bg-[#0E0E11] px-2.5 py-1 text-[11px] font-medium text-[#A1A1AA] hover:text-[#FAFAFA]"
                           >
                             Recusar
                           </button>
@@ -261,7 +268,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                             <button
                               type="button"
                               onClick={() => onUndoMoveOperation(op)}
-                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#64748B] hover:text-[#0F172A]"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#A1A1AA] hover:text-[#A3E635]"
                             >
                               <RotateCcw className="h-3 w-3" />
                               Desfazer movimentação
@@ -273,7 +280,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
                 </div>
               )}
 
-              <span className="font-tabular mt-1 text-[10px] text-[#94A3B8]">
+              <span className="font-tabular mt-1 text-[10px] text-[#52525B]">
                 {msg.timestamp}
               </span>
             </div>
@@ -281,8 +288,8 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
         })}
 
         {loading && (
-          <div className="flex items-center gap-2 text-xs text-[#64748B]">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-[#2563EB]" />
+          <div className="flex items-center gap-2 text-xs text-[#A1A1AA]">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#A3E635]" />
             Analisando carteira e preparando ações...
           </div>
         )}
@@ -292,7 +299,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       {/* Input Form */}
       <form
         onSubmit={handleSubmit}
-        className="border-t border-[#E2E8F0] bg-[#F8FAFC] p-3"
+        className="border-t border-[#222226] bg-[#111113] p-3"
       >
         <div className="flex items-end gap-2">
           <textarea
@@ -306,13 +313,13 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               }
             }}
             placeholder="Peça uma ação no CRM (ex: Mova Alvorada para fechado)..."
-            className="flex-1 resize-none rounded-md border border-[#E2E8F0] bg-white px-3 py-2 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+            className="flex-1 resize-none rounded-md border border-[#27272A] bg-[#0E0E11] px-3 py-2 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
             aria-label="Enviar comando ao agente"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#2563EB] text-white transition-colors hover:bg-[#1D4ED8] disabled:opacity-40"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#A3E635] text-[#09090B] transition-colors hover:bg-[#BEF264] disabled:opacity-40"
           >
             <Send className="h-4 w-4" />
           </button>
@@ -331,7 +338,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
       {/* Mobile / smaller screens overlay drawer */}
       <div className="fixed inset-0 z-50 flex justify-end xl:hidden">
         <div
-          className="fixed inset-0 bg-[#0F172A]/25 backdrop-blur-[1px]"
+          className="fixed inset-0 bg-black/60 backdrop-blur-[1px]"
           onClick={onClose}
           aria-hidden="true"
         />

@@ -65,7 +65,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     })
   );
 
-  // Metrics computed from full clients list
   const metrics = useMemo(() => {
     const openClients = clients.filter((c) => c.stageId !== 'fechado');
     const wonClients = clients.filter((c) => c.stageId === 'fechado');
@@ -86,7 +85,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     };
   }, [clients]);
 
-  // Filtered clients for display
   const filteredClients = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return clients.filter((c) => {
@@ -214,55 +212,55 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     <div className="flex h-full flex-col overflow-hidden">
       {/* Top KPI Strip */}
       <div className="grid grid-cols-2 gap-3 px-6 pt-5 pb-4 lg:grid-cols-4">
-        <div className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+        <div className="rounded-lg border border-[#222226] bg-[#141417] px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">
             Pipeline em aberto
           </p>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-tabular text-lg font-semibold text-[#0F172A]">
+            <span className="font-tabular text-lg font-semibold text-[#FAFAFA]">
               {formatBRL(metrics.openValue)}
             </span>
-            <span className="font-tabular text-xs text-[#64748B]">
+            <span className="font-tabular text-xs text-[#38BDF8]">
               {metrics.openCount} contas
             </span>
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+        <div className="rounded-lg border border-[#222226] bg-[#141417] px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">
             Fechado ganho
           </p>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-tabular text-lg font-semibold text-[#0F172A]">
+            <span className="font-tabular text-lg font-semibold text-[#A3E635]">
               {formatBRL(metrics.wonValue)}
             </span>
-            <span className="font-tabular text-xs text-[#2563EB] font-medium">
+            <span className="font-tabular text-xs font-medium text-[#A3E635]">
               {metrics.wonCount} contratos
             </span>
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+        <div className="rounded-lg border border-[#222226] bg-[#141417] px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">
             Ticket médio
           </p>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-tabular text-lg font-semibold text-[#0F172A]">
+            <span className="font-tabular text-lg font-semibold text-[#FAFAFA]">
               {formatBRL(metrics.avgTicket)}
             </span>
-            <span className="text-xs text-[#64748B]">por conta</span>
+            <span className="text-xs text-[#71717A]">por conta</span>
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#E2E8F0] bg-white px-4 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+        <div className="rounded-lg border border-[#222226] bg-[#141417] px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">
             Conversão no funil
           </p>
           <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-tabular text-lg font-semibold text-[#0F172A]">
+            <span className="font-tabular text-lg font-semibold text-[#FAFAFA]">
               {metrics.conversionRate}%
             </span>
-            <span className="font-tabular text-xs text-[#64748B]">
+            <span className="font-tabular text-xs text-[#A78BFA]">
               {metrics.wonCount}/{clients.length} ganhos
             </span>
           </div>
@@ -273,13 +271,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 px-6 pb-4">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
           <div className="relative flex-1 max-w-xs min-w-[200px]">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar empresa, contato ou setor..."
-              className="h-9 w-full rounded-md border border-[#E2E8F0] bg-white pl-8 pr-3 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+              className="h-9 w-full rounded-md border border-[#27272A] bg-[#141417] pl-8 pr-3 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
             />
           </div>
 
@@ -287,7 +285,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
             value={ownerFilter}
             onChange={(e) => setOwnerFilter(e.target.value)}
             aria-label="Filtrar por responsável"
-            className="h-9 rounded-md border border-[#E2E8F0] bg-white px-3 text-[13px] text-[#334155] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+            className="h-9 rounded-md border border-[#27272A] bg-[#141417] px-3 text-[13px] text-[#E4E4E7] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
           >
             <option value="todos">Todos os responsáveis</option>
             {owners.map((o) => (
@@ -302,7 +300,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         <div
           role="group"
           aria-label="Filtrar por prioridade"
-          className="inline-flex rounded-md border border-[#E2E8F0] bg-white p-0.5"
+          className="inline-flex rounded-md border border-[#27272A] bg-[#141417] p-0.5"
         >
           {PRIORITY_FILTERS.map((item) => {
             const active = priorityFilter === item.value;
@@ -313,8 +311,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 onClick={() => setPriorityFilter(item.value)}
                 className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   active
-                    ? 'bg-[#0F172A] text-white'
-                    : 'text-[#64748B] hover:text-[#0F172A]'
+                    ? 'bg-[#A3E635] text-[#09090B]'
+                    : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
                 }`}
               >
                 {item.label}

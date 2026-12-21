@@ -84,12 +84,12 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
 
   const renderSortIcon = (field: SortField) => {
     if (sortField !== field) {
-      return <ArrowUpDown className="h-3.5 w-3.5 text-[#94A3B8]" />;
+      return <ArrowUpDown className="h-3.5 w-3.5 text-[#71717A]" />;
     }
     return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5 text-[#2563EB]" />
+      <ArrowUp className="h-3.5 w-3.5 text-[#A3E635]" />
     ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-[#2563EB]" />
+      <ArrowDown className="h-3.5 w-3.5 text-[#A3E635]" />
     );
   };
 
@@ -98,27 +98,27 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
       {/* Toolbar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="relative w-full max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filtrar por empresa, contato, setor ou e-mail..."
-            className="h-9 w-full rounded-md border border-[#E2E8F0] bg-white pl-8 pr-3 text-[13px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+            className="h-9 w-full rounded-md border border-[#27272A] bg-[#141417] pl-8 pr-3 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
           />
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-[#64748B]">
+        <div className="flex items-center gap-4 text-xs text-[#A1A1AA]">
           <span>
-            <strong className="font-tabular font-semibold text-[#0F172A]">
+            <strong className="font-tabular font-semibold text-[#FAFAFA]">
               {rows.length}
             </strong>{' '}
             contas
           </span>
-          <span className="text-[#CBD5E1]">|</span>
+          <span className="text-[#27272A]">|</span>
           <span>
             Total:{' '}
-            <strong className="font-tabular font-semibold text-[#0F172A]">
+            <strong className="font-tabular font-semibold text-[#A3E635]">
               {formatBRL(totalFilteredValue)}
             </strong>
           </span>
@@ -126,15 +126,15 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
       </div>
 
       {/* Table */}
-      <div className="flex-1 overflow-auto rounded-lg border border-[#E2E8F0] bg-white">
+      <div className="flex-1 overflow-auto rounded-lg border border-[#222226] bg-[#141417]">
         <table className="w-full border-collapse text-left text-[13px]">
-          <thead className="sticky top-0 z-10 border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+          <thead className="sticky top-0 z-10 border-b border-[#222226] bg-[#0E0E11] text-[11px] font-semibold uppercase tracking-wider text-[#71717A]">
             <tr>
               <th className="px-4 py-3">
                 <button
                   type="button"
                   onClick={() => toggleSort('company')}
-                  className="inline-flex items-center gap-1 hover:text-[#0F172A]"
+                  className="inline-flex items-center gap-1 hover:text-[#FAFAFA]"
                 >
                   Empresa / Contato
                   {renderSortIcon('company')}
@@ -145,7 +145,7 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
                 <button
                   type="button"
                   onClick={() => toggleSort('stageId')}
-                  className="inline-flex items-center gap-1 hover:text-[#0F172A]"
+                  className="inline-flex items-center gap-1 hover:text-[#FAFAFA]"
                 >
                   Etapa
                   {renderSortIcon('stageId')}
@@ -155,7 +155,7 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
                 <button
                   type="button"
                   onClick={() => toggleSort('value')}
-                  className="inline-flex items-center gap-1 hover:text-[#0F172A]"
+                  className="inline-flex items-center gap-1 hover:text-[#FAFAFA]"
                 >
                   Valor
                   {renderSortIcon('value')}
@@ -165,7 +165,7 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
                 <button
                   type="button"
                   onClick={() => toggleSort('priority')}
-                  className="inline-flex items-center gap-1 hover:text-[#0F172A]"
+                  className="inline-flex items-center gap-1 hover:text-[#FAFAFA]"
                 >
                   Prioridade
                   {renderSortIcon('priority')}
@@ -176,7 +176,7 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
                 <button
                   type="button"
                   onClick={() => toggleSort('expectedClose')}
-                  className="inline-flex items-center gap-1 hover:text-[#0F172A]"
+                  className="inline-flex items-center gap-1 hover:text-[#FAFAFA]"
                 >
                   Previsão
                   {renderSortIcon('expectedClose')}
@@ -184,23 +184,23 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F1F5F9]">
+          <tbody className="divide-y divide-[#222226]">
             {rows.map((client) => {
               const owner = getOwnerById(client.ownerId);
               return (
                 <tr
                   key={client.id}
                   onClick={() => onSelectClient(client)}
-                  className="cursor-pointer transition-colors hover:bg-[#F8FAFC]"
+                  className="cursor-pointer transition-colors hover:bg-[#18181B]"
                 >
                   <td className="px-4 py-3">
-                    <div className="font-medium text-[#0F172A]">{client.company}</div>
-                    <div className="text-xs text-[#64748B]">
+                    <div className="font-medium text-[#FAFAFA]">{client.company}</div>
+                    <div className="text-xs text-[#71717A]">
                       {client.contactName}
                       {client.contactRole ? ` · ${client.contactRole}` : ''}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-xs text-[#475569]">{client.segment}</td>
+                  <td className="px-4 py-3 text-xs text-[#A1A1AA]">{client.segment}</td>
                   <td
                     className="px-4 py-3"
                     onClick={(e) => e.stopPropagation()}
@@ -211,7 +211,7 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
                         onChangeStage(client.id, e.target.value as StageId)
                       }
                       aria-label={`Etapa de ${client.company}`}
-                      className="h-8 rounded-md border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#334155] focus:border-[#2563EB] focus:outline-none"
+                      className="h-8 rounded-md border border-[#27272A] bg-[#0E0E11] px-2.5 text-xs font-medium text-[#E4E4E7] focus:border-[#A3E635] focus:outline-none"
                     >
                       {PIPELINE_STAGES.map((stage) => (
                         <option key={stage.id} value={stage.id}>
@@ -220,15 +220,15 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
                       ))}
                     </select>
                   </td>
-                  <td className="font-tabular px-4 py-3 text-right font-semibold text-[#0F172A]">
+                  <td className="font-tabular px-4 py-3 text-right font-semibold text-[#FAFAFA]">
                     {formatBRL(client.value)}
                   </td>
                   <td className="px-4 py-3 text-xs">
                     <span
                       className={
                         client.priority === 'alta'
-                          ? 'font-semibold text-[#0F172A]'
-                          : 'text-[#64748B]'
+                          ? 'font-semibold text-[#A3E635]'
+                          : 'text-[#A1A1AA]'
                       }
                     >
                       {getPriorityLabel(client.priority)}
@@ -241,10 +241,10 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
                         initials={owner.initials}
                         size="xs"
                       />
-                      <span className="text-xs text-[#334155]">{owner.shortName}</span>
+                      <span className="text-xs text-[#E4E4E7]">{owner.shortName}</span>
                     </div>
                   </td>
-                  <td className="font-tabular px-4 py-3 text-xs text-[#64748B]">
+                  <td className="font-tabular px-4 py-3 text-xs text-[#71717A]">
                     {formatDateBR(client.expectedClose)}
                   </td>
                 </tr>
@@ -255,7 +255,7 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
               <tr>
                 <td
                   colSpan={7}
-                  className="px-4 py-12 text-center text-sm text-[#94A3B8]"
+                  className="px-4 py-12 text-center text-sm text-[#71717A]"
                 >
                   Nenhum cliente encontrado para o filtro aplicado.
                 </td>

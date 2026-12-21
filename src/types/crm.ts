@@ -25,6 +25,7 @@ export interface AdCampaign {
   clicks: number;
   siteVisits: number;
   freeTrials: number;
+  conversions?: number; // coluna `conversions` do Supabase (opcional nas campanhas locais)
 }
 
 export interface ProjectTraffic {

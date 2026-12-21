@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Menu, Plus, RotateCcw, X } from 'lucide-react';
 import type {
   AdCampaign,
   ClientCard,
   CrmActivity,
   NavSection,
+  Owner,
   ProjectTraffic,
   StageId,
 } from './types/crm';
@@ -32,8 +33,59 @@ import { AdsView } from './components/AdsView';
 import { ClientDrawer } from './components/ClientDrawer';
 import { NewClientModal } from './components/NewClientModal';
 import { AgentPanel } from './components/AgentPanel';
+import { LoginScreen } from './components/LoginScreen';
+import {
+  deleteClientInSupabase,
+  fetchAdCampaignsFromSupabase,
+  fetchCrmDataFromSupabase,
+  fetchProjectTrafficFromSupabase,
+  insertNoteInSupabase,
+  isSupabaseConfigured,
+  registerDedupInBackground,
+  supabase,
+  updateActivityCompletedInSupabase,
+  updateClientFieldsInSupabase,
+  updateClientStageInSupabase,
+  upsertActivityInSupabase,
+  upsertAdCampaignInSupabase,
+  upsertClientInSupabase,
+} from './lib/supabase';
+
+/** Resposta de GET /api/ads/traffic (contrato do back-end). */
+interface AdsTrafficResponse {
+  source: 'supabase' | 'memory';
+  hasRealEvents: boolean;
+  projects: ProjectTraffic[];
+}
+
+/** Evento de GET /api/whatsapp/events (contrato do back-end). */
+interface WhatsAppEvent {
+  id: string;
+  phone: string;
+  normalizedPhone: string;
+  message: string;
+  senderName: string;
+  matchedClientId: string | null;
+  movedToQualificacao: boolean;
+  receivedAt: string;
+  noteContent: string;
+  persisted: boolean;
+}
+
+const WHATSAPP_POLL_MS = 15_000;
+// IDs de eventos já aplicados ficam salvos: um reload não reaplica uma resposta antiga
+const WHATSAPP_PROCESSED_KEY = 'labthec_crm_wa_processed_v1';
+
+/** Telefone só com dígitos, sem DDI 55 e sem o 9º dígito do celular (tolera os dois formatos). */
+function canonicalPhone(raw: string | undefined | null): string {
+  let d = (raw ?? '').replace(/\D/g, '');
+  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+  if (d.length === 11 && d[2] === '9') d = d.slice(0, 2) + d.slice(3);
+  return d;
+}
 
 const STORAGE_KEYS = {
+  authUser: 'labthec_crm_auth_user_v1',
   clients: 'vertice_crm_clients_v1',
   activities: 'vertice_crm_activities_v1',
   adCampaigns: 'labthec_crm_ad_campaigns_v1',
@@ -76,6 +128,9 @@ function loadFromStorage<T>(key: string, fallback: T): T {
 }
 
 export function App() {
+  const [authUser, setAuthUser] = useState<Owner | null>(() =>
+    loadFromStorage<Owner | null>(STORAGE_KEYS.authUser, null)
+  );
   const [clients, setClients] = useState<ClientCard[]>(() =>
     loadFromStorage(STORAGE_KEYS.clients, INITIAL_CLIENTS)
   );
@@ -85,8 +140,15 @@ export function App() {
   const [adCampaigns, setAdCampaigns] = useState<AdCampaign[]>(() =>
     loadFromStorage(STORAGE_KEYS.adCampaigns, INITIAL_AD_CAMPAIGNS)
   );
-  const [projectTraffic] = useState<ProjectTraffic[]>(() =>
+  const [projectTraffic, setProjectTraffic] = useState<ProjectTraffic[]>(() =>
     loadFromStorage(STORAGE_KEYS.projectTraffic, INITIAL_PROJECT_TRAFFIC)
+  );
+  const [hasRealEvents, setHasRealEvents] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const clientsRef = useRef(clients);
+  const waSinceRef = useRef<string | null>(null);
+  const waProcessedRef = useRef<Set<string>>(
+    new Set(loadFromStorage<string[]>(WHATSAPP_PROCESSED_KEY, []))
   );
   const [activeSection, setActiveSection] = useState<NavSection>('funil');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
@@ -109,6 +171,199 @@ export function App() {
   const [agentDraftPrompt, setAgentDraftPrompt] = useState('');
 
   const [toast, setToast] = useState<UndoToastState | null>(null);
+
+  useEffect(() => {
+    if (authUser) {
+      localStorage.setItem(STORAGE_KEYS.authUser, JSON.stringify(authUser));
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.authUser);
+    }
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session?.user) {
+        const u = data.session.user;
+        const name = (u.user_metadata?.full_name as string) || u.email?.split('@')[0] || 'Usuário';
+        const initials = name
+          .split(/\s+/)
+          .map((p) => p[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase();
+        setAuthUser({
+          id: u.id,
+          name,
+          shortName: name.split(' ')[0],
+          role: (u.user_metadata?.role as string) || 'Prospecção B2B',
+          email: u.email ?? '',
+          avatarUrl: '',
+          initials,
+        });
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session?.user) {
+        setAuthUser(null);
+      }
+    });
+
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!authUser || !isSupabaseConfigured) return;
+    fetchCrmDataFromSupabase().then(({ clients: remoteClients, activities: remoteActivities }) => {
+      if (remoteClients && remoteClients.length > 0) setClients(remoteClients);
+      if (remoteActivities && remoteActivities.length > 0) setActivities(remoteActivities);
+    });
+    // campanhas remotas; o efeito de localStorage abaixo guarda o fallback local
+    fetchAdCampaignsFromSupabase().then((remoteCampaigns) => {
+      if (remoteCampaigns && remoteCampaigns.length > 0) setAdCampaigns(remoteCampaigns);
+    });
+  }, [authUser]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.projectTraffic, JSON.stringify(projectTraffic));
+  }, [projectTraffic]);
+
+  useEffect(() => {
+    clientsRef.current = clients;
+  }, [clients]);
+
+  /** Busca a telemetria real (GET /api/ads/traffic); sem eventos reais cai no Supabase e depois na demonstração. */
+  const refreshTraffic = useCallback(async (): Promise<void> => {
+    let data: AdsTrafficResponse | null = null;
+    try {
+      const res = await fetch('/api/ads/traffic');
+      if (res.ok) data = (await res.json()) as AdsTrafficResponse;
+    } catch {
+      // servidor indisponível: mantém o que está na tela
+    }
+    if (!data) return;
+
+    if (data.hasRealEvents && Array.isArray(data.projects) && data.projects.length > 0) {
+      setProjectTraffic(data.projects);
+      setHasRealEvents(true);
+      return;
+    }
+
+    setHasRealEvents(false);
+    const remote = isSupabaseConfigured ? await fetchProjectTrafficFromSupabase() : null;
+    setProjectTraffic(remote && remote.length > 0 ? remote : INITIAL_PROJECT_TRAFFIC);
+  }, []);
+
+  useEffect(() => {
+    if (authUser) void refreshTraffic();
+  }, [authUser, refreshTraffic]);
+
+  const isAdsTab = activeSection === 'ads';
+  useEffect(() => {
+    if (authUser && isAdsTab) void refreshTraffic();
+  }, [isAdsTab, authUser, refreshTraffic]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  /**
+   * Polling leve das respostas do WhatsApp: adiciona a nota, move prospecção → qualificação
+   * e, se o Supabase estiver ligado e o servidor não tiver gravado, persiste a nota e a etapa.
+   */
+  useEffect(() => {
+    if (!authUser) return;
+    let cancelled = false;
+
+    const poll = async () => {
+      let events: WhatsAppEvent[] = [];
+      try {
+        const qs = waSinceRef.current ? `?since=${encodeURIComponent(waSinceRef.current)}` : '';
+        const res = await fetch(`/api/whatsapp/events${qs}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as { events?: WhatsAppEvent[] };
+        events = data.events ?? [];
+      } catch {
+        return;
+      }
+      if (cancelled || events.length === 0) return;
+
+      const latest = events.reduce((max, e) => (e.receivedAt > max ? e.receivedAt : max), '');
+      if (latest) waSinceRef.current = latest;
+
+      const fresh = events.filter((e) => !waProcessedRef.current.has(e.id));
+      if (fresh.length === 0) return;
+      localStorage.setItem(
+        WHATSAPP_PROCESSED_KEY,
+        JSON.stringify([...waProcessedRef.current, ...fresh.map((e) => e.id)].slice(-500))
+      );
+
+      const working = [...clientsRef.current];
+      const changedNames: string[] = [];
+      const pendingPersist: Array<() => void> = [];
+
+      for (const ev of fresh) {
+        waProcessedRef.current.add(ev.id);
+        const idx = working.findIndex((c) =>
+          ev.matchedClientId
+            ? c.id === ev.matchedClientId
+            : canonicalPhone(c.phone) !== '' && canonicalPhone(c.phone) === canonicalPhone(ev.phone)
+        );
+        if (idx === -1) continue;
+
+        const client = working[idx];
+        const text = (ev.noteContent ?? '').trim();
+        const alreadyNoted = text !== '' && client.notes.some((n) => n.content === text);
+        // qualquer resposta de lead em prospecção o leva para qualificação (o flag do servidor só existe com Supabase)
+        const moveToQualificacao = client.stageId === 'prospeccao';
+        const addNote = text !== '' && !alreadyNoted;
+        if (!addNote && !moveToQualificacao) continue;
+
+        const note = addNote
+          ? { id: `note-wa-${ev.id}`, authorId: client.ownerId, content: text, createdAt: nowFormatted() }
+          : null;
+        const stageId = moveToQualificacao ? 'qualificacao' : client.stageId;
+        working[idx] = {
+          ...client,
+          stageId,
+          notes: note ? [note, ...client.notes] : client.notes,
+        };
+        changedNames.push(client.company);
+
+        // grava só o que o servidor ainda não gravou (evita escrita dupla)
+        const persistNote = isSupabaseConfigured && !ev.persisted && note !== null;
+        const persistStage = isSupabaseConfigured && moveToQualificacao && !ev.movedToQualificacao;
+        if (persistNote || persistStage) {
+          const clientId = client.id;
+          pendingPersist.push(() => {
+            if (persistNote && note) void insertNoteInSupabase(clientId, note);
+            if (persistStage) void updateClientStageInSupabase(clientId, 'qualificacao');
+          });
+        }
+      }
+
+      if (changedNames.length === 0) return;
+      clientsRef.current = working;
+      setClients(working);
+      pendingPersist.forEach((persist) => persist());
+      setNotice(
+        changedNames.length === 1
+          ? `${changedNames[0]} respondeu no WhatsApp`
+          : `${changedNames.length} leads responderam no WhatsApp`
+      );
+    };
+
+    void poll();
+    const timer = window.setInterval(() => void poll(), WHATSAPP_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [authUser]);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.clients, JSON.stringify(clients));
@@ -165,6 +420,7 @@ export function App() {
       previousSnapshot: ClientCard[]
     ) => {
       const client = previousSnapshot.find((c) => c.id === clientId);
+      void updateClientStageInSupabase(clientId, toStageId);
       setToast({
         message: `${client?.company ?? 'Conta'} movida para ${getStageTitle(
           toStageId
@@ -177,6 +433,13 @@ export function App() {
 
   const handleUndoToast = () => {
     if (!toast) return;
+    // persiste no Supabase apenas as etapas que mudaram em relação ao estado atual
+    for (const prev of toast.previousClients) {
+      const current = clients.find((c) => c.id === prev.id);
+      if (current && current.stageId !== prev.stageId) {
+        void updateClientStageInSupabase(prev.id, prev.stageId);
+      }
+    }
     setClients(toast.previousClients);
     setToast(null);
   };
@@ -185,18 +448,20 @@ export function App() {
     setClients((prev) =>
       prev.map((c) => (c.id === updated.id ? updated : c))
     );
+    void upsertClientInSupabase(updated);
   };
 
   const handleDeleteClient = (clientId: string) => {
     setClients((prev) => prev.filter((c) => c.id !== clientId));
     setActivities((prev) => prev.filter((a) => a.clientId !== clientId));
     setSelectedClientId(null);
+    void deleteClientInSupabase(clientId);
   };
 
   const handleAddNote = (clientId: string, content: string) => {
     const note = {
       id: `note-${Date.now()}`,
-      authorId: CURRENT_USER.id,
+      authorId: authUser?.id ?? CURRENT_USER.id,
       content,
       createdAt: nowFormatted(),
     };
@@ -205,6 +470,7 @@ export function App() {
         c.id === clientId ? { ...c, notes: [note, ...c.notes] } : c
       )
     );
+    void insertNoteInSupabase(clientId, note);
   };
 
   const handleCreateClient = (
@@ -217,9 +483,13 @@ export function App() {
       notes: [],
     };
     setClients((prev) => [created, ...prev]);
+    void upsertClientInSupabase(created);
+    registerDedupInBackground(created.company, created.phone, created.id);
   };
 
   const handleChangeStageFromTable = (clientId: string, stageId: StageId) => {
+    const target = clients.find((c) => c.id === clientId);
+    if (target && target.stageId !== stageId) void updateClientStageInSupabase(clientId, stageId);
     setClients((prev) => {
       const snapshot = prev;
       const target = prev.find((c) => c.id === clientId);
@@ -235,9 +505,12 @@ export function App() {
 
   const handleToggleActivity = (activityId: string) => {
     setActivities((prev) =>
-      prev.map((a) =>
-        a.id === activityId ? { ...a, completed: !a.completed } : a
-      )
+      prev.map((a) => {
+        if (a.id !== activityId) return a;
+        const next = { ...a, completed: !a.completed };
+        void upsertActivityInSupabase(next);
+        return next;
+      })
     );
   };
 
@@ -250,6 +523,7 @@ export function App() {
       completed: false,
     };
     setActivities((prev) => [created, ...prev]);
+    void upsertActivityInSupabase(created);
   };
 
   const handleTriggerAgentForClient = (client: ClientCard) => {
@@ -277,6 +551,8 @@ export function App() {
               : c
           )
         );
+        void updateClientStageInSupabase(p.clientId, p.stageId);
+        if (p.nextStep) void updateClientFieldsInSupabase(p.clientId, { nextStep: p.nextStep });
         break;
       }
       case 'create_client': {
@@ -299,6 +575,8 @@ export function App() {
           notes: [],
         };
         setClients((prev) => [created, ...prev]);
+        void upsertClientInSupabase(created);
+        registerDedupInBackground(created.company, created.phone, created.id);
         break;
       }
       case 'update_client': {
@@ -319,6 +597,15 @@ export function App() {
               : c
           )
         );
+        void updateClientFieldsInSupabase(p.clientId, {
+          value: p.value,
+          priority: p.priority,
+          ownerId: p.ownerId,
+          expectedClose: p.expectedClose,
+          nextStep: p.nextStep,
+          email: p.email,
+          phone: p.phone,
+        });
         break;
       }
       case 'add_client_note': {
@@ -334,6 +621,7 @@ export function App() {
             c.id === p.clientId ? { ...c, notes: [note, ...c.notes] } : c
           )
         );
+        void insertNoteInSupabase(p.clientId, note);
         break;
       }
       case 'create_activity': {
@@ -349,6 +637,7 @@ export function App() {
           completed: false,
         };
         setActivities((prev) => [created, ...prev]);
+        void upsertActivityInSupabase(created);
         break;
       }
       case 'complete_activity': {
@@ -358,6 +647,7 @@ export function App() {
             a.id === p.activityId ? { ...a, completed: true } : a
           )
         );
+        void updateActivityCompletedInSupabase(p.activityId, true);
         break;
       }
       case 'delete_client': {
@@ -365,6 +655,26 @@ export function App() {
         setClients((prev) => prev.filter((c) => c.id !== p.clientId));
         setActivities((prev) => prev.filter((a) => a.clientId !== p.clientId));
         setSelectedClientId((curr) => (curr === p.clientId ? null : curr));
+        void deleteClientInSupabase(p.clientId);
+        break;
+      }
+      case 'send_whatsapp_prospect': {
+        if (!p.phone || !p.whatsappMessage) return;
+        void fetch('/api/whatsapp/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone: p.phone,
+            message: p.whatsappMessage,
+          }),
+        })
+          .then((r) => r.json())
+          .then((data: { mode?: string; waUrl?: string }) => {
+            if (data.mode === 'wa_me' && data.waUrl) {
+              window.open(data.waUrl, '_blank', 'noopener,noreferrer');
+            }
+          })
+          .catch(() => {});
         break;
       }
     }
@@ -484,6 +794,7 @@ export function App() {
 
   const handleUndoMoveOperation = (op: AgentOperation) => {
     if (!op.payload.clientId || !op.payload.previousStageId) return;
+    void updateClientStageInSupabase(op.payload.clientId, op.payload.previousStageId);
     setClients((prev) =>
       prev.map((c) =>
         c.id === op.payload.clientId
@@ -494,6 +805,13 @@ export function App() {
   };
 
   const handleToggleCampaignStatus = (campaignId: string) => {
+    const target = adCampaigns.find((c) => c.id === campaignId);
+    if (target) {
+      void upsertAdCampaignInSupabase({
+        ...target,
+        status: target.status === 'ativa' ? 'pausada' : 'ativa',
+      });
+    }
     setAdCampaigns((prev) =>
       prev.map((c) =>
         c.id === campaignId
@@ -509,10 +827,22 @@ export function App() {
       id: `camp-${Date.now().toString().slice(-5)}`,
     };
     setAdCampaigns((prev) => [created, ...prev]);
+    void upsertAdCampaignInSupabase(created);
   };
 
+  const handleLogout = async () => {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+    }
+    setAuthUser(null);
+  };
+
+  if (!authUser) {
+    return <LoginScreen onAuthenticated={setAuthUser} />;
+  }
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#F8FAFC] text-[#0F172A]">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#09090B] text-[#FAFAFA]">
       {/* Sidebar */}
       <Sidebar
         activeSection={activeSection}
@@ -530,27 +860,28 @@ export function App() {
         }}
         closedWonValue={closedWonValue}
         monthlyGoal={MONTHLY_GOAL}
-        currentUser={CURRENT_USER}
+        currentUser={authUser}
+        onLogout={() => void handleLogout()}
       />
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top Bar */}
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#E2E8F0] bg-white px-4 lg:px-6">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#222226] bg-[#0E0E11] px-4 lg:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Abrir menu"
-              className="rounded-md p-1.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] lg:hidden"
+              className="rounded-md p-1.5 text-[#A1A1AA] hover:bg-[#18181B] hover:text-[#FAFAFA] lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
 
             <div className="flex items-center gap-2 text-[13px] truncate">
-              <span className="font-medium text-[#64748B]">LabThec Magalhães</span>
-              <span className="text-[#CBD5E1]">/</span>
-              <h1 className="font-semibold text-[#0F172A] truncate">
+              <span className="font-medium text-[#71717A]">LabThec Magalhães</span>
+              <span className="text-[#3F3F46]">/</span>
+              <h1 className="font-semibold text-[#FAFAFA] truncate">
                 {SECTION_TITLES[activeSection]}
               </h1>
             </div>
@@ -562,11 +893,11 @@ export function App() {
               onClick={() => setAgentOpen((o) => !o)}
               className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors ${
                 agentOpen
-                  ? 'border-[#2563EB] bg-[#EFF6FF] text-[#1D4ED8]'
-                  : 'border-[#E2E8F0] bg-white text-[#334155] hover:border-[#CBD5E1] hover:text-[#0F172A]'
+                  ? 'border-[#A3E635]/40 bg-[#A3E635]/12 text-[#BEF264]'
+                  : 'border-[#27272A] bg-[#141417] text-[#E4E4E7] hover:border-[#3F3F46] hover:text-[#FAFAFA]'
               }`}
             >
-              <Bot className="h-3.5 w-3.5 text-[#2563EB]" />
+              <Bot className="h-3.5 w-3.5 text-[#A3E635]" />
               <span>Agente IA</span>
             </button>
 
@@ -575,7 +906,7 @@ export function App() {
               onClick={() =>
                 setNewClientModal({ open: true, stageId: 'prospeccao' })
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#2563EB] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#1D4ED8]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#A3E635] px-3.5 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#BEF264]"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Novo cliente</span>
@@ -619,6 +950,8 @@ export function App() {
             <AdsView
               campaigns={adCampaigns}
               projects={projectTraffic}
+              hasRealEvents={hasRealEvents}
+              onRefreshTraffic={refreshTraffic}
               onToggleCampaignStatus={handleToggleCampaignStatus}
               onCreateCampaign={handleCreateCampaign}
             />
@@ -665,17 +998,27 @@ export function App() {
         onCreate={handleCreateClient}
       />
 
+      {/* Aviso discreto de resposta do WhatsApp (sem desfazer) */}
+      {notice && !toast && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-40 max-w-xs rounded-lg border border-[#27272A] bg-[#141417] px-3.5 py-2 text-xs text-[#E4E4E7] shadow-xl"
+        >
+          {notice}
+        </div>
+      )}
+
       {/* Undo Toast */}
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-[#334155] bg-[#0F172A] px-4 py-2.5 text-xs text-white shadow-lg"
+          className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-[#27272A] bg-[#141417] px-4 py-2.5 text-xs text-[#FAFAFA] shadow-2xl"
         >
           <span>{toast.message}</span>
           <button
             type="button"
             onClick={handleUndoToast}
-            className="inline-flex items-center gap-1 rounded bg-white/10 px-2 py-1 font-medium text-white hover:bg-white/20"
+            className="inline-flex items-center gap-1 rounded bg-[#A3E635] px-2 py-1 font-semibold text-[#09090B] hover:bg-[#BEF264]"
           >
             <RotateCcw className="h-3 w-3" />
             Desfazer
@@ -684,7 +1027,7 @@ export function App() {
             type="button"
             onClick={() => setToast(null)}
             aria-label="Fechar aviso"
-            className="text-[#94A3B8] hover:text-white"
+            className="text-[#71717A] hover:text-[#FAFAFA]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
