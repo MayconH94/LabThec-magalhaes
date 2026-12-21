@@ -14,6 +14,35 @@ function buildInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function translateAuthError(raw: string): string {
+  const msg = raw.toLowerCase();
+  if (msg.includes('rate limit')) {
+    return 'Limite de envio de e-mails atingido no momento. Aguarde alguns minutos ou desative a confirmação por e-mail no Supabase.';
+  }
+  if (msg.includes('invalid login credentials') || msg.includes('invalid credentials')) {
+    return 'E-mail ou senha incorretos. Confira os dados e tente novamente.';
+  }
+  if (msg.includes('email not confirmed')) {
+    return 'Seu e-mail ainda não foi confirmado. Verifique sua caixa de entrada ou confirme o usuário no Supabase.';
+  }
+  if (msg.includes('user already registered') || msg.includes('already been registered')) {
+    return 'Este e-mail já está cadastrado. Use a aba "Entrar" para acessar sua conta.';
+  }
+  if (msg.includes('password should be at least') || msg.includes('weak password')) {
+    return 'A senha precisa ter pelo menos 6 caracteres.';
+  }
+  if (msg.includes('unable to validate email') || msg.includes('invalid email')) {
+    return 'Informe um endereço de e-mail válido.';
+  }
+  if (msg.includes('signups not allowed') || msg.includes('signup is disabled')) {
+    return 'O cadastro de novos colaboradores está desativado nas configurações do Supabase.';
+  }
+  if (msg.includes('failed to fetch') || msg.includes('network')) {
+    return 'Não foi possível conectar ao servidor de autenticação. Verifique sua internet e tente novamente.';
+  }
+  return 'Não foi possível concluir a autenticação. Tente novamente em instantes.';
+}
+
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [email, setEmail] = useState('');
@@ -95,6 +124,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => 
           setLoading(false);
           return;
         }
+
+        if (data.user) {
+          const cleanName = fullName.trim();
+          onAuthenticated({
+            id: data.user.id,
+            name: cleanName,
+            shortName: cleanName.split(' ')[0],
+            role: role.trim() || 'Prospecção B2B',
+            email: data.user.email ?? email.trim(),
+            avatarUrl: '',
+            initials: buildInitials(cleanName),
+          });
+        }
       } else {
         const { data, error: signInErr } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -120,9 +162,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => 
         }
       }
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Não foi possível autenticar.'
-      );
+      const raw =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : '';
+      setError(raw ? translateAuthError(raw) : 'Não foi possível autenticar.');
     } finally {
       setLoading(false);
     }
