@@ -80,7 +80,7 @@ export const ActivitiesView: React.FC<ActivitiesViewProps> = ({
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden px-6 py-5">
+    <div className="flex h-full flex-col overflow-hidden px-4 py-4 sm:px-6 sm:py-5">
       {/* Quick Create Bar */}
       <form
         onSubmit={handleCreate}
@@ -133,7 +133,7 @@ export const ActivitiesView: React.FC<ActivitiesViewProps> = ({
       </form>
 
       {/* Filter Tabs */}
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="inline-flex rounded-md border border-[#27272A] bg-[#141417] p-0.5">
           {(
             [
@@ -181,7 +181,7 @@ export const ActivitiesView: React.FC<ActivitiesViewProps> = ({
           return (
             <div
               key={act.id}
-              className="flex items-center justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-[#18181B]"
+              className="flex flex-col gap-2.5 px-3.5 py-3 transition-colors hover:bg-[#18181B] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4 sm:py-3.5"
             >
               <div className="flex items-start gap-3 min-w-0">
                 <button
@@ -230,8 +230,8 @@ export const ActivitiesView: React.FC<ActivitiesViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-4">
-                <div className="hidden items-center gap-1.5 sm:flex">
+              <div className="flex shrink-0 items-center justify-between gap-4 pl-7 sm:justify-end sm:pl-0">
+                <div className="flex items-center gap-1.5">
                   <Avatar name={owner.name} initials={owner.initials} size="xs" />
                   <span className="text-xs text-[#A1A1AA]">{owner.shortName}</span>
                 </div>

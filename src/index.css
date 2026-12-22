@@ -31,6 +31,38 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Background escuro com glow verde-lima sutil no topo e malha de pontos */
+.bg-hero-grid {
+  position: relative;
+  isolation: isolate;
+  background-color: #09090b;
+  background-image: radial-gradient(
+    ellipse 70% 50% at 25% 0%,
+    rgba(163, 230, 53, 0.1),
+    transparent 70%
+  );
+}
+
+.bg-hero-grid::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 24px 24px;
+  -webkit-mask-image: radial-gradient(
+    ellipse 85% 75% at 50% 20%,
+    #000 20%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 85% 75% at 50% 20%,
+    #000 20%,
+    transparent 100%
+  );
+}
+
 /* Scrollbar escura e discreta */
 ::-webkit-scrollbar {
   width: 6px;

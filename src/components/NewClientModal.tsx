@@ -68,7 +68,7 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
       <div
         className="fixed inset-0 bg-black/70 backdrop-blur-[1px]"
         onClick={onClose}
@@ -78,9 +78,9 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-client-title"
-        className="relative z-10 w-full max-w-lg rounded-xl border border-[#222226] bg-[#111113] shadow-2xl"
+        className="relative z-10 flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-2xl border border-[#222226] bg-[#111113] shadow-2xl sm:rounded-xl"
       >
-        <div className="flex items-center justify-between border-b border-[#222226] px-6 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-[#222226] px-4 py-3.5 sm:px-6 sm:py-4">
           <div>
             <h2 id="new-client-title" className="text-base font-semibold text-[#FAFAFA]">
               Novo cliente B2B
@@ -99,7 +99,7 @@ export const NewClientModal: React.FC<NewClientModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 space-y-4 sm:p-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-[#A1A1AA]">

@@ -2,3 +2,5 @@ node_modules/
 dist/
 .env
 *.local
+.outscraper-usage.json
+.outscraper-usage.json.tmp

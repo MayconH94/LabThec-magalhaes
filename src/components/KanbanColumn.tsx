@@ -40,7 +40,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   return (
     <div
       ref={setNodeRef}
-      className={`flex w-[288px] shrink-0 flex-col rounded-xl border transition-colors ${
+      className={`flex w-[84vw] max-w-[300px] shrink-0 snap-start flex-col rounded-xl border transition-colors sm:w-[288px] sm:snap-align-none ${
         isOver
           ? 'border-[#A3E635] bg-[#A3E635]/5'
           : 'border-[#222226] bg-[#0E0E11]'

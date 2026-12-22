@@ -305,7 +305,11 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
           <textarea
             rows={2}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              e.target.style.height = 'auto';
+              e.target.style.height = `${Math.min(e.target.scrollHeight, 128)}px`;
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -313,7 +317,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
               }
             }}
             placeholder="Peça uma ação no CRM (ex: Mova Alvorada para fechado)..."
-            className="flex-1 resize-none rounded-md border border-[#27272A] bg-[#0E0E11] px-3 py-2 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
+            className="max-h-32 min-h-[56px] flex-1 resize-none overflow-y-auto rounded-md border border-[#27272A] bg-[#0E0E11] px-3 py-2 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
           />
           <button
             type="submit"
@@ -342,7 +346,7 @@ export const AgentPanel: React.FC<AgentPanelProps> = ({
           onClick={onClose}
           aria-hidden="true"
         />
-        <aside className="relative z-10 h-full w-full max-w-[392px] shadow-2xl">
+        <aside className="relative z-10 h-full w-full shadow-2xl sm:max-w-[392px]">
           {renderPanelContent()}
         </aside>
       </div>

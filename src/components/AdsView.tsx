@@ -1,25 +1,76 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  Check,
+  Code2,
+  Copy,
   ExternalLink,
+  Globe,
   PauseCircle,
   PlayCircle,
   Plus,
   RefreshCw,
+  Trash2,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
 import type { AdCampaign, AdChannel, ProjectTraffic } from '../types/crm';
 import { formatBRL } from '../data/initialData';
+import { buildTrackingSnippet } from '../lib/trackingSnippet';
+
+export interface RegisterProjectInput {
+  name?: string;
+  url?: string;
+  slug?: string;
+}
+
+export interface RegisterProjectResult {
+  ok: boolean;
+  project: ProjectTraffic | null;
+  error: string | null;
+}
+
+export interface DeleteProjectResult {
+  ok: boolean;
+  error: string | null;
+}
 
 interface AdsViewProps {
   campaigns: AdCampaign[];
   projects: ProjectTraffic[];
   /** true quando a telemetria vem de eventos reais (POST /api/track). */
   hasRealEvents: boolean;
+  /** true quando há sites cadastrados em POST /api/ads/projects (mesmo sem visitas ainda). */
+  hasRegisteredProjects: boolean;
   onRefreshTraffic: () => Promise<void>;
+  onRegisterProject: (input: RegisterProjectInput) => Promise<RegisterProjectResult>;
+  onDeleteProject: (slug: string) => Promise<DeleteProjectResult>;
   onToggleCampaignStatus: (campaignId: string) => void;
   onCreateCampaign: (campaign: Omit<AdCampaign, 'id'>) => void;
+}
+
+/** Aceita "belacore.com.br" sem esquema e devolve uma URL http(s) válida, ou null. */
+function normalizeSiteUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const url = new URL(withScheme);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (!url.hostname.includes('.')) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** Sugere o nome a partir do domínio: https://www.belacore.com.br/ → "Belacore". */
+function suggestNameFromUrl(raw: string): string {
+  const url = normalizeSiteUrl(raw);
+  if (!url) return '';
+  const host = new URL(url).hostname.replace(/^www\./, '');
+  const label = host.split('.')[0] ?? '';
+  return label ? label.charAt(0).toUpperCase() + label.slice(1) : '';
 }
 
 const CHANNELS: AdChannel[] = [
@@ -46,13 +97,97 @@ export const AdsView: React.FC<AdsViewProps> = ({
   campaigns,
   projects,
   hasRealEvents,
+  hasRegisteredProjects,
   onRefreshTraffic,
+  onRegisterProject,
+  onDeleteProject,
   onToggleCampaignStatus,
   onCreateCampaign,
 }) => {
   const [selectedProject, setSelectedProject] = useState<string>('todos');
   const [showNewForm, setShowNewForm] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  // Sites reais (cadastrados ou com eventos) habilitam Código e Remover; a demonstração não.
+  const projectsFromServer = hasRealEvents || hasRegisteredProjects;
+
+  const [showRegister, setShowRegister] = useState(false);
+  const [siteUrl, setSiteUrl] = useState('');
+  const [siteName, setSiteName] = useState('');
+  const [siteNameTouched, setSiteNameTouched] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  const [registerError, setRegisterError] = useState<string | null>(null);
+
+  const [codeTarget, setCodeTarget] = useState<{ slug: string; name: string } | null>(null);
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'fail'>('idle');
+  const [removingSlug, setRemovingSlug] = useState<string | null>(null);
+
+  const snippet = useMemo(
+    () => (codeTarget ? buildTrackingSnippet({ slug: codeTarget.slug, name: codeTarget.name }) : null),
+    [codeTarget]
+  );
+
+  useEffect(() => {
+    if (copyState !== 'ok') return;
+    const timer = setTimeout(() => setCopyState('idle'), 2000);
+    return () => clearTimeout(timer);
+  }, [copyState]);
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = normalizeSiteUrl(siteUrl);
+    if (!url) {
+      setRegisterError('Informe uma URL válida, ex.: https://www.seusite.com.br/');
+      return;
+    }
+    setRegistering(true);
+    setRegisterError(null);
+    try {
+      const result = await onRegisterProject({
+        url,
+        name: siteName.trim() || suggestNameFromUrl(url) || undefined,
+      });
+      if (!result.ok || !result.project) {
+        setRegisterError(result.error ?? 'Não foi possível registrar o site. Tente de novo.');
+        return;
+      }
+      setCodeTarget({ slug: result.project.slug, name: result.project.name });
+      setCopyState('idle');
+      setSiteUrl('');
+      setSiteName('');
+      setSiteNameTouched(false);
+      setShowRegister(false);
+    } finally {
+      setRegistering(false);
+    }
+  };
+
+  const handleToggleCode = (proj: ProjectTraffic) => {
+    setCopyState('idle');
+    setCodeTarget((curr) =>
+      curr?.slug === proj.slug ? null : { slug: proj.slug, name: proj.name }
+    );
+  };
+
+  const handleCopyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopyState('ok');
+    } catch {
+      setCopyState('fail');
+    }
+  };
+
+  const handleDeleteProject = async (proj: ProjectTraffic) => {
+    if (!window.confirm(`Remover "${proj.name}" da lista de sites monitorados?`)) return;
+    setRemovingSlug(proj.slug);
+    try {
+      const result = await onDeleteProject(proj.slug);
+      if (result.ok && codeTarget?.slug === proj.slug) setCodeTarget(null);
+    } finally {
+      setRemovingSlug(null);
+    }
+  };
 
   const [name, setName] = useState('');
   const [channel, setChannel] = useState<AdChannel>('Google Ads');
@@ -189,16 +324,16 @@ export const AdsView: React.FC<AdsViewProps> = ({
   };
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5 space-y-6">
+    <div className="h-full overflow-y-auto px-4 py-4 space-y-4 sm:px-6 sm:py-5 sm:space-y-6">
       {/* Filter & Action Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-[#71717A]">Projeto:</span>
-          <div className="inline-flex flex-wrap rounded-md border border-[#27272A] bg-[#141417] p-0.5">
+          <div className="flex max-w-full items-center overflow-x-auto rounded-md border border-[#27272A] bg-[#141417] p-0.5 sm:inline-flex">
             <button
               type="button"
               onClick={() => setSelectedProject('todos')}
-              className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                 selectedProject === 'todos'
                   ? 'bg-[#A3E635] text-[#09090B] font-semibold'
                   : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
@@ -211,7 +346,7 @@ export const AdsView: React.FC<AdsViewProps> = ({
                 key={p.id}
                 type="button"
                 onClick={() => setSelectedProject(p.name)}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium transition-colors ${
                   selectedProject === p.name
                     ? 'bg-[#A3E635] text-[#09090B] font-semibold'
                     : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
@@ -237,7 +372,9 @@ export const AdsView: React.FC<AdsViewProps> = ({
             />
             {hasRealEvents
               ? 'Telemetria ao vivo'
-              : 'Dados demonstrativos (aguardando POST /api/track)'}
+              : hasRegisteredProjects
+                ? 'Aguardando primeiras visitas'
+                : 'Dados demonstrativos (aguardando POST /api/track)'}
           </span>
 
           <button
@@ -252,6 +389,19 @@ export const AdsView: React.FC<AdsViewProps> = ({
 
           <button
             type="button"
+            onClick={() => {
+              setShowRegister((v) => !v);
+              setRegisterError(null);
+            }}
+            aria-expanded={showRegister}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#27272A] bg-[#141417] px-3 text-xs font-medium text-[#FAFAFA] hover:border-[#A3E635]/50 hover:text-[#A3E635]"
+          >
+            <Globe className="h-3.5 w-3.5" />
+            + Registrar site
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowNewForm((v) => !v)}
             className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#27272A] bg-[#141417] px-3 text-xs font-medium text-[#FAFAFA] hover:border-[#A3E635]/50 hover:text-[#A3E635]"
           >
@@ -260,6 +410,55 @@ export const AdsView: React.FC<AdsViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Inline Register Site Form */}
+      {showRegister && (
+        <form
+          onSubmit={(e) => void handleRegisterSubmit(e)}
+          className="flex flex-wrap items-end gap-3 rounded-lg border border-[#222226] bg-[#141417] p-4"
+        >
+          <label className="flex min-w-[220px] flex-1 flex-col gap-1">
+            <span className="text-[11px] font-medium text-[#71717A]">URL do site</span>
+            <input
+              type="text"
+              inputMode="url"
+              required
+              value={siteUrl}
+              onChange={(e) => {
+                setSiteUrl(e.target.value);
+                if (!siteNameTouched) setSiteName(suggestNameFromUrl(e.target.value));
+              }}
+              placeholder="https://www.belacore.com.br/"
+              className="h-9 rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#A3E635] focus:outline-none"
+            />
+          </label>
+          <label className="flex w-[200px] flex-col gap-1">
+            <span className="text-[11px] font-medium text-[#71717A]">Nome do site</span>
+            <input
+              type="text"
+              value={siteName}
+              onChange={(e) => {
+                setSiteName(e.target.value);
+                setSiteNameTouched(true);
+              }}
+              placeholder="Belacore"
+              className="h-9 rounded-md border border-[#27272A] bg-[#0E0E11] px-3 text-[13px] text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#A3E635] focus:outline-none"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={registering}
+            className="h-9 rounded-md bg-[#A3E635] px-3 text-xs font-semibold text-[#09090B] hover:bg-[#BEF264] disabled:opacity-50"
+          >
+            {registering ? 'Registrando…' : 'Registrar e gerar código'}
+          </button>
+          {registerError && (
+            <p role="alert" className="w-full text-xs text-[#FB7185]">
+              {registerError}
+            </p>
+          )}
+        </form>
+      )}
 
       {/* Inline New Campaign Form */}
       {showNewForm && (
@@ -485,6 +684,9 @@ export const AdsView: React.FC<AdsViewProps> = ({
                   <th className="pb-2.5 px-3 text-right">Teste Grátis</th>
                   <th className="pb-2.5 px-3 text-right">Conv.</th>
                   <th className="pb-2.5 pl-3 text-right">Tempo Médio</th>
+                  {projectsFromServer && (
+                    <th className="pb-2.5 pl-3 text-right">Instalação</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#222226]">
@@ -541,18 +743,90 @@ export const AdsView: React.FC<AdsViewProps> = ({
                       <td className="font-tabular py-3 pl-3 text-right text-xs text-[#A1A1AA]">
                         {proj.avgTimeOnPage}
                       </td>
+                      {projectsFromServer && (
+                        <td className="py-3 pl-3 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleToggleCode(proj);
+                              }}
+                              aria-expanded={codeTarget?.slug === proj.slug}
+                              className={`inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] font-medium transition-colors ${
+                                codeTarget?.slug === proj.slug
+                                  ? 'bg-[#A3E635]/15 text-[#BEF264]'
+                                  : 'text-[#A1A1AA] hover:text-[#A3E635]'
+                              }`}
+                            >
+                              <Code2 className="h-3.5 w-3.5" />
+                              Código
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleDeleteProject(proj);
+                              }}
+                              disabled={removingSlug === proj.slug}
+                              aria-label={`Remover ${proj.name}`}
+                              title="Remover site"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded text-[#71717A] transition-colors hover:text-[#FB7185] disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+
+          {codeTarget && snippet && (
+            <div className="mt-4 rounded-md border border-[#27272A] bg-[#0E0E11] p-4">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#FAFAFA]">
+                    Código de instalação: {codeTarget.name}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#71717A]">
+                    {snippet.mode === 'supabase'
+                      ? 'Cole dentro do head do site. As visitas vão direto ao Supabase, 24h por dia, mesmo com o CRM fechado.'
+                      : 'Supabase não configurado neste CRM: o script envia para /api/track. Só funciona se o site alcançar este CRM por uma URL pública.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyCode(snippet.code)}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-[#A3E635] px-3 text-xs font-semibold text-[#09090B] hover:bg-[#BEF264]"
+                >
+                  {copyState === 'ok' ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copyState === 'ok' ? 'Copiado!' : 'Copiar código'}
+                </button>
+              </div>
+              <pre className="max-h-64 overflow-auto rounded-md bg-[#09090B] p-3 text-[11px] leading-relaxed text-[#E4E4E7]">
+                <code>{snippet.code}</code>
+              </pre>
+              {copyState === 'fail' && (
+                <p role="alert" className="mt-2 text-[11px] text-[#FB7185]">
+                  Não foi possível copiar. Selecione o código e copie manualmente.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Campaigns Table */}
       <div className="rounded-lg border border-[#222226] bg-[#141417]">
-        <div className="flex items-center justify-between border-b border-[#222226] px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222226] px-4 py-3 sm:px-5 sm:py-3.5">
           <div>
             <h3 className="text-sm font-semibold text-[#FAFAFA]">
               Campanhas de ADS e Fontes de Tráfego

@@ -77,18 +77,18 @@ export const ClientDrawer: React.FC<ClientDrawerProps> = ({
         className="relative z-10 flex h-full w-full max-w-[520px] flex-col border-l border-[#222226] bg-[#111113] shadow-2xl"
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[#222226] px-6 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[#222226] px-4 py-3.5 sm:px-6 sm:py-4">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-tabular text-[11px] font-medium text-[#71717A]">
                 #{client.id.replace('cli-', '')}
               </span>
               <span className="text-[#3F3F46]">·</span>
-              <span className="text-[11px] font-medium text-[#A1A1AA]">
+              <span className="truncate text-[11px] font-medium text-[#A1A1AA]">
                 {form.segment || 'Sem setor'}
               </span>
             </div>
-            <h2 className="mt-0.5 truncate text-lg font-semibold text-[#FAFAFA]">
+            <h2 className="mt-0.5 truncate text-base font-semibold text-[#FAFAFA] sm:text-lg">
               {form.company}
             </h2>
             <p className="font-tabular text-sm font-semibold text-[#A3E635]">
@@ -96,14 +96,15 @@ export const ClientDrawer: React.FC<ClientDrawerProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => onTriggerAgent(form)}
               className="inline-flex items-center gap-1.5 rounded-md border border-[#27272A] bg-[#141417] px-2.5 py-1.5 text-xs font-medium text-[#FAFAFA] transition-colors hover:border-[#A3E635]/50 hover:text-[#A3E635]"
             >
               <Bot className="h-3.5 w-3.5 text-[#A3E635]" />
-              Acionar agente
+              <span className="hidden sm:inline">Acionar agente</span>
+              <span className="sm:hidden">Agente</span>
             </button>
             <button
               type="button"
@@ -117,11 +118,11 @@ export const ClientDrawer: React.FC<ClientDrawerProps> = ({
         </div>
 
         {/* Horizontal Stage Selector */}
-        <div className="border-b border-[#222226] bg-[#0E0E11] px-6 py-3">
+        <div className="border-b border-[#222226] bg-[#0E0E11] px-4 py-3 sm:px-6">
           <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-[#71717A]">
             Etapa do funil
           </p>
-          <div className="grid grid-cols-5 gap-1">
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5 sm:grid sm:grid-cols-5 sm:gap-1 sm:overflow-visible sm:pb-0">
             {PIPELINE_STAGES.map((stage) => {
               const active = form.stageId === stage.id;
               return (
@@ -129,7 +130,7 @@ export const ClientDrawer: React.FC<ClientDrawerProps> = ({
                   key={stage.id}
                   type="button"
                   onClick={() => handleFieldChange('stageId', stage.id as StageId)}
-                  className={`rounded-md px-1.5 py-1.5 text-center text-[11px] font-medium transition-colors truncate ${
+                  className={`shrink-0 rounded-md px-2.5 py-1.5 text-center text-[11px] font-medium transition-colors sm:shrink sm:truncate sm:px-1.5 ${
                     active
                       ? 'bg-[#A3E635] text-[#09090B] font-semibold'
                       : 'bg-[#141417] text-[#A1A1AA] border border-[#27272A] hover:border-[#3F3F46] hover:text-[#FAFAFA]'
@@ -144,7 +145,7 @@ export const ClientDrawer: React.FC<ClientDrawerProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-6 sm:px-6 sm:py-5">
           {/* Edit Form */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">

@@ -2,14 +2,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
-import { runAgentOperation, type AgentOperateRequest } from './server/agent';
 import {
+  friendlyAgentError,
+  runAgentOperation,
+  type AgentOperateRequest,
+} from './server/agent';
+import {
+  deleteTrackedProject,
   getAggregatedProjectTraffic,
   getRecentWhatsAppUpdates,
   parseTrackingInput,
   processInboundWhatsAppReply,
   recordTrackingEvent,
   registerDedupProspect,
+  registerTrackedProject,
 } from './server/supabaseServer';
 import { extractInboundMessages } from './server/whatsappWebhook';
 
@@ -62,9 +68,7 @@ async function startServer() {
       res.json(result);
     } catch (err) {
       console.error('Erro no /api/agent/operate:', err);
-      res.status(500).json({
-        error: 'Falha ao processar solicitação do Agente Operacional.',
-      });
+      res.status(500).json({ error: friendlyAgentError(err) });
     }
   });
 
@@ -199,6 +203,35 @@ async function startServer() {
     } catch (err) {
       console.error('Erro no /api/ads/traffic:', err);
       res.status(500).json({ error: 'Falha ao agregar o tráfego dos projetos.' });
+    }
+  });
+
+  app.post('/api/ads/projects', async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { name?: unknown; url?: unknown; slug?: unknown };
+      const result = await registerTrackedProject(body);
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      console.error('Erro no POST /api/ads/projects:', err);
+      res.status(500).json({ ok: false, error: 'Falha ao registrar o site.' });
+    }
+  });
+
+  app.delete('/api/ads/projects/:slug', async (req, res) => {
+    try {
+      const result = await deleteTrackedProject(req.params.slug);
+      if (!result.ok) {
+        res.status(400).json(result);
+        return;
+      }
+      res.json(result);
+    } catch (err) {
+      console.error('Erro no DELETE /api/ads/projects:', err);
+      res.status(500).json({ ok: false, error: 'Falha ao remover o site.' });
     }
   });
 

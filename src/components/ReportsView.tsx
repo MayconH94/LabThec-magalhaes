@@ -91,7 +91,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ clients, owners }) => 
   const maxSegmentValue = Math.max(1, ...segmentBreakdown.map((s) => s.value));
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5 space-y-6">
+    <div className="h-full overflow-y-auto px-4 py-4 space-y-4 sm:px-6 sm:py-5 sm:space-y-6">
       {/* Summary Header */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-lg border border-[#222226] bg-[#141417] p-4">
@@ -121,7 +121,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ clients, owners }) => 
       </div>
 
       {/* Weighted Funnel */}
-      <div className="rounded-lg border border-[#222226] bg-[#141417] p-5">
+      <div className="rounded-lg border border-[#222226] bg-[#141417] p-4 sm:p-5">
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h3 className="text-sm font-semibold text-[#FAFAFA]">

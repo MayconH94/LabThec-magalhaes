@@ -3,7 +3,8 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   closestCorners,
   useSensor,
   useSensors,
@@ -55,9 +56,15 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const [dragOriginStage, setDragOriginStage] = useState<StageId | null>(null);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: {
         distance: 6,
+      },
+    }),
+    useSensor(TouchSensor, {
+      activationConstraint: {
+        delay: 200,
+        tolerance: 8,
       },
     }),
     useSensor(KeyboardSensor, {
@@ -211,56 +218,56 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   return (
     <div className="flex h-full flex-col overflow-hidden">
       {/* Top KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 px-6 pt-5 pb-4 lg:grid-cols-4">
-        <div className="rounded-lg border border-[#222226] bg-[#141417] px-4 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">
+      <div className="grid grid-cols-2 gap-2.5 px-4 pt-4 pb-3 sm:gap-3 sm:px-6 sm:pt-5 sm:pb-4 lg:grid-cols-4">
+        <div className="rounded-lg border border-[#222226] bg-[#141417] px-3 py-2.5 sm:px-4 sm:py-3">
+          <p className="text-[10px] font-medium uppercase tracking-wider text-[#71717A] sm:text-[11px]">
             Pipeline em aberto
           </p>
-          <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-tabular text-lg font-semibold text-[#FAFAFA]">
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-1 sm:gap-2">
+            <span className="font-tabular text-base font-semibold text-[#FAFAFA] sm:text-lg">
               {formatBRL(metrics.openValue)}
             </span>
-            <span className="font-tabular text-xs text-[#38BDF8]">
+            <span className="font-tabular text-[11px] text-[#38BDF8] sm:text-xs">
               {metrics.openCount} contas
             </span>
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#222226] bg-[#141417] px-4 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">
+        <div className="rounded-lg border border-[#222226] bg-[#141417] px-3 py-2.5 sm:px-4 sm:py-3">
+          <p className="text-[10px] font-medium uppercase tracking-wider text-[#71717A] sm:text-[11px]">
             Fechado ganho
           </p>
-          <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-tabular text-lg font-semibold text-[#A3E635]">
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-1 sm:gap-2">
+            <span className="font-tabular text-base font-semibold text-[#A3E635] sm:text-lg">
               {formatBRL(metrics.wonValue)}
             </span>
-            <span className="font-tabular text-xs font-medium text-[#A3E635]">
+            <span className="font-tabular text-[11px] font-medium text-[#A3E635] sm:text-xs">
               {metrics.wonCount} contratos
             </span>
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#222226] bg-[#141417] px-4 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">
+        <div className="rounded-lg border border-[#222226] bg-[#141417] px-3 py-2.5 sm:px-4 sm:py-3">
+          <p className="text-[10px] font-medium uppercase tracking-wider text-[#71717A] sm:text-[11px]">
             Ticket médio
           </p>
-          <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-tabular text-lg font-semibold text-[#FAFAFA]">
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-1 sm:gap-2">
+            <span className="font-tabular text-base font-semibold text-[#FAFAFA] sm:text-lg">
               {formatBRL(metrics.avgTicket)}
             </span>
-            <span className="text-xs text-[#71717A]">por conta</span>
+            <span className="text-[11px] text-[#71717A] sm:text-xs">por conta</span>
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#222226] bg-[#141417] px-4 py-3">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-[#71717A]">
+        <div className="rounded-lg border border-[#222226] bg-[#141417] px-3 py-2.5 sm:px-4 sm:py-3">
+          <p className="text-[10px] font-medium uppercase tracking-wider text-[#71717A] sm:text-[11px]">
             Conversão no funil
           </p>
-          <div className="mt-1 flex items-baseline justify-between gap-2">
-            <span className="font-tabular text-lg font-semibold text-[#FAFAFA]">
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-1 sm:gap-2">
+            <span className="font-tabular text-base font-semibold text-[#FAFAFA] sm:text-lg">
               {metrics.conversionRate}%
             </span>
-            <span className="font-tabular text-xs text-[#A78BFA]">
+            <span className="font-tabular text-[11px] text-[#A78BFA] sm:text-xs">
               {metrics.wonCount}/{clients.length} ganhos
             </span>
           </div>
@@ -268,9 +275,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       </div>
 
       {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-6 pb-4">
-        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
-          <div className="relative flex-1 max-w-xs min-w-[200px]">
+      <div className="flex flex-col gap-2.5 px-4 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-6 sm:pb-4">
+        <div className="flex flex-col gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
+          <div className="relative w-full sm:max-w-xs sm:flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
             <input
               type="text"
@@ -285,7 +292,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
             value={ownerFilter}
             onChange={(e) => setOwnerFilter(e.target.value)}
             aria-label="Filtrar por responsável"
-            className="h-9 rounded-md border border-[#27272A] bg-[#141417] px-3 text-[13px] text-[#E4E4E7] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20"
+            className="h-9 w-full rounded-md border border-[#27272A] bg-[#141417] px-3 text-[13px] text-[#E4E4E7] focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/20 sm:w-auto"
           >
             <option value="todos">Todos os responsáveis</option>
             {owners.map((o) => (
@@ -300,7 +307,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         <div
           role="group"
           aria-label="Filtrar por prioridade"
-          className="inline-flex rounded-md border border-[#27272A] bg-[#141417] p-0.5"
+          className="flex w-full rounded-md border border-[#27272A] bg-[#141417] p-0.5 sm:inline-flex sm:w-auto"
         >
           {PRIORITY_FILTERS.map((item) => {
             const active = priorityFilter === item.value;
@@ -309,7 +316,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 key={item.value}
                 type="button"
                 onClick={() => setPriorityFilter(item.value)}
-                className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`flex-1 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:flex-initial sm:py-1 ${
                   active
                     ? 'bg-[#A3E635] text-[#09090B]'
                     : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
@@ -323,7 +330,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       </div>
 
       {/* Kanban Columns */}
-      <div className="flex-1 overflow-x-auto overflow-y-hidden px-6 pb-6">
+      <div className="flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden px-4 pb-4 sm:snap-none sm:px-6 sm:pb-6">
         <DndContext
           sensors={sensors}
           collisionDetection={closestCorners}

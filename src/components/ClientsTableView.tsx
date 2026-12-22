@@ -94,10 +94,10 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden px-6 py-5">
+    <div className="flex h-full flex-col overflow-hidden px-4 py-4 sm:px-6 sm:py-5">
       {/* Toolbar */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full max-w-sm">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="relative w-full sm:max-w-sm">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#71717A]" />
           <input
             type="text"
@@ -125,8 +125,86 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
         </div>
       </div>
 
-      {/* Table */}
-      <div className="flex-1 overflow-auto rounded-lg border border-[#222226] bg-[#141417]">
+      {/* Mobile Card List */}
+      <div className="flex-1 space-y-2.5 overflow-y-auto md:hidden">
+        {rows.map((client) => {
+          const owner = getOwnerById(client.ownerId);
+          return (
+            <div
+              key={client.id}
+              onClick={() => onSelectClient(client)}
+              className="cursor-pointer rounded-lg border border-[#222226] bg-[#141417] p-3.5 transition-colors active:bg-[#18181B]"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-[#FAFAFA]">
+                    {client.company}
+                  </div>
+                  <div className="truncate text-xs text-[#71717A]">
+                    {client.contactName}
+                    {client.contactRole ? ` · ${client.contactRole}` : ''}
+                  </div>
+                </div>
+                <span className="font-tabular shrink-0 text-sm font-semibold text-[#A3E635]">
+                  {formatBRL(client.value)}
+                </span>
+              </div>
+
+              <div
+                className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#222226] pt-2.5"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <select
+                  value={client.stageId}
+                  onChange={(e) =>
+                    onChangeStage(client.id, e.target.value as StageId)
+                  }
+                  aria-label={`Etapa de ${client.company}`}
+                  className="h-8 rounded-md border border-[#27272A] bg-[#0E0E11] px-2 text-xs font-medium text-[#E4E4E7] focus:border-[#A3E635] focus:outline-none"
+                >
+                  {PIPELINE_STAGES.map((stage) => (
+                    <option key={stage.id} value={stage.id}>
+                      {stage.title}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex items-center gap-2.5 text-xs">
+                  <span
+                    className={
+                      client.priority === 'alta'
+                        ? 'font-semibold text-[#A3E635]'
+                        : 'text-[#A1A1AA]'
+                    }
+                  >
+                    {getPriorityLabel(client.priority)}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Avatar
+                      name={owner.name}
+                      initials={owner.initials}
+                      size="xs"
+                    />
+                    <span className="text-[#E4E4E7]">{owner.shortName}</span>
+                  </div>
+                  <span className="font-tabular text-[#71717A]">
+                    {formatDateBR(client.expectedClose)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+
+        {rows.length === 0 && (
+          <div className="rounded-lg border border-[#222226] bg-[#141417] px-4 py-12 text-center text-sm text-[#71717A]">
+            Nenhum cliente encontrado para o filtro aplicado.
+          </div>
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden flex-1 overflow-auto rounded-lg border border-[#222226] bg-[#141417] md:block">
         <table className="w-full border-collapse text-left text-[13px]">
           <thead className="sticky top-0 z-10 border-b border-[#222226] bg-[#0E0E11] text-[11px] font-semibold uppercase tracking-wider text-[#71717A]">
             <tr>

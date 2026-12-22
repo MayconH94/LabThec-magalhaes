@@ -312,6 +312,7 @@ interface MemoryTrackingEvent {
 export interface AggregatedProjectTraffic {
   source: 'supabase' | 'memory';
   hasRealEvents: boolean;
+  hasRegisteredProjects: boolean;
   projects: ProjectTraffic[];
 }
 
@@ -321,6 +322,7 @@ const MAX_MEMORY_EVENTS = 20_000;
 const SNAPSHOT_THROTTLE_MS = 30_000;
 
 const memoryEvents: MemoryTrackingEvent[] = [];
+const memoryProjects = new Map<string, { id: string; name: string; slug: string }>();
 const knownSlugs = new Set<string>();
 const lastSnapshotAt = new Map<string, number>();
 
@@ -344,6 +346,123 @@ function titleFromSlug(slug: string): string {
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(' ');
+}
+
+function extractDomainLabel(rawUrl: unknown): string {
+  const cleaned = cleanString(rawUrl, 300);
+  if (!cleaned) return '';
+  try {
+    const withProto = /^[a-z][a-z0-9+.-]*:\/\//i.test(cleaned)
+      ? cleaned
+      : `https://${cleaned}`;
+    const host = new URL(withProto).hostname.replace(/^www\./i, '');
+    const firstLabel = host.split('.')[0] ?? '';
+    return slugifyProject(firstLabel || host);
+  } catch {
+    return slugifyProject(cleaned);
+  }
+}
+
+export function deriveProjectIdentity(input: {
+  name?: unknown;
+  slug?: unknown;
+  url?: unknown;
+}): { ok: true; name: string; slug: string } | { ok: false; error: string } {
+  const rawName = cleanString(input?.name, 120);
+  const rawSlug = cleanString(input?.slug, 120);
+  const urlLabel = extractDomainLabel(input?.url);
+
+  const slug = slugifyProject(rawSlug || rawName || urlLabel);
+  if (!slug) {
+    return {
+      ok: false,
+      error: 'Informe o nome ou a URL válida do site (ex.: https://www.belacore.com.br/).',
+    };
+  }
+  const name = rawName || titleFromSlug(slug);
+  return { ok: true, name, slug };
+}
+
+/** Cadastra ou atualiza um site monitorado em project_traffic (Supabase + fallback em memória). */
+export async function registerTrackedProject(input: {
+  name?: unknown;
+  slug?: unknown;
+  url?: unknown;
+}): Promise<
+  | { ok: true; project: ProjectTraffic; stored: 'supabase' | 'memory' }
+  | { ok: false; error: string }
+> {
+  const derived = deriveProjectIdentity(input);
+  if (!derived.ok) return derived;
+
+  const { name, slug } = derived;
+  const id = `proj-${slug}`;
+  memoryProjects.set(slug, { id, name, slug });
+
+  const sb = getFullAccessClient();
+  let stored: 'supabase' | 'memory' = 'memory';
+  let agg: SlugAggregate = {
+    siteVisits: 0,
+    previousVisits: 0,
+    freeTrials: 0,
+    paidConversions: 0,
+    avgTimeOnPage: '0m 00s',
+  };
+
+  if (sb) {
+    try {
+      const { error } = await sb
+        .from('project_traffic')
+        .upsert({ id, name, slug }, { onConflict: 'slug' });
+      if (error) {
+        warnOnce('project_traffic.registerProject', error);
+      } else {
+        stored = 'supabase';
+        knownSlugs.add(slug);
+        agg = await computeSlugAggregate(sb, slug);
+        await writeSnapshot(sb, { id, name, slug }, agg);
+      }
+    } catch (err) {
+      warnOnce('project_traffic.registerProject', err);
+    }
+  }
+
+  return {
+    ok: true,
+    stored,
+    project: {
+      id,
+      name,
+      slug,
+      ...agg,
+    },
+  };
+}
+
+/** Remove um site cadastrado de project_traffic (e do registro em memória). */
+export async function deleteTrackedProject(
+  rawSlug: unknown
+): Promise<{ ok: true; slug: string } | { ok: false; error: string }> {
+  const slug = slugifyProject(rawSlug);
+  if (!slug) {
+    return { ok: false, error: 'Slug do site inválido.' };
+  }
+
+  memoryProjects.delete(slug);
+  knownSlugs.delete(slug);
+  lastSnapshotAt.delete(slug);
+
+  const sb = getFullAccessClient();
+  if (sb) {
+    try {
+      const { error } = await sb.from('project_traffic').delete().eq('slug', slug);
+      if (error) warnOnce('project_traffic.deleteProject', error);
+    } catch (err) {
+      warnOnce('project_traffic.deleteProject', err);
+    }
+  }
+
+  return { ok: true, slug };
 }
 
 /** Valida o corpo do POST /api/track (aceita camelCase e snake_case). */
@@ -601,16 +720,19 @@ function aggregateFromMemory(): AggregatedProjectTraffic {
     bySlug.set(ev.slug, list);
   }
 
+  const allSlugs = new Set<string>([...memoryProjects.keys(), ...bySlug.keys()]);
   const projects: ProjectTraffic[] = [];
-  for (const [slug, events] of bySlug) {
+  for (const slug of allSlugs) {
+    const events = bySlug.get(slug) ?? [];
+    const registered = memoryProjects.get(slug);
     const current = events.filter((e) => e.at >= since30);
     const durations = current
       .filter((e) => e.type === 'page_view' && e.durationSeconds !== null)
       .map((e) => e.durationSeconds as number);
     const lastName = [...events].reverse().find((e) => e.name)?.name;
     projects.push({
-      id: `proj-${slug}`,
-      name: lastName || titleFromSlug(slug),
+      id: registered?.id ?? `proj-${slug}`,
+      name: registered?.name || lastName || titleFromSlug(slug),
       slug,
       siteVisits: current.filter((e) => e.type === 'page_view').length,
       previousVisits: events.filter(
@@ -623,17 +745,56 @@ function aggregateFromMemory(): AggregatedProjectTraffic {
         : '0m 00s',
     });
   }
-  projects.sort((a, b) => b.siteVisits - a.siteVisits);
-  return { source: 'memory', hasRealEvents: memoryEvents.length > 0, projects };
+  projects.sort((a, b) => b.siteVisits - a.siteVisits || a.name.localeCompare(b.name));
+  return {
+    source: 'memory',
+    hasRealEvents: memoryEvents.length > 0,
+    hasRegisteredProjects: projects.length > 0,
+    projects,
+  };
 }
 
 async function aggregateFromSupabase(sb: SupabaseClient): Promise<AggregatedProjectTraffic> {
-  const registry = await sb.from('project_traffic').select('id,name,slug');
+  const since60 = new Date(Date.now() - 2 * WINDOW_MS).toISOString();
+  const [registry, recentEvents] = await Promise.all([
+    sb.from('project_traffic').select('id,name,slug'),
+    sb
+      .from('tracking_events')
+      .select('project_slug,project_name')
+      .gte('created_at', since60)
+      .order('created_at', { ascending: false })
+      .limit(2000),
+  ]);
   if (registry.error) throw registry.error;
-  const anyEvent = await sb.from('tracking_events').select('id').limit(1);
-  if (anyEvent.error) throw anyEvent.error;
+  if (recentEvents.error) throw recentEvents.error;
 
-  const rows = (registry.data ?? []) as Array<{ id: string; name: string; slug: string }>;
+  const rows = [...((registry.data ?? []) as Array<{ id: string; name: string; slug: string }>)];
+  const existingSlugs = new Set(rows.map((r) => r.slug));
+
+  // Descobre automaticamente sites que gravaram direto em tracking_events (ex.: script no site público).
+  const discovered = new Map<string, string>();
+  for (const ev of (recentEvents.data ?? []) as Array<{
+    project_slug: string | null;
+    project_name: string | null;
+  }>) {
+    const slug = slugifyProject(ev.project_slug);
+    if (!slug || existingSlugs.has(slug)) continue;
+    const evName = cleanString(ev.project_name, 120);
+    if (!discovered.has(slug) || (!discovered.get(slug) && evName)) {
+      discovered.set(slug, evName);
+    }
+  }
+
+  if (discovered.size > 0) {
+    await Promise.all(
+      [...discovered.entries()].map(async ([slug, evName]) => {
+        const displayName = evName || titleFromSlug(slug);
+        await ensureProjectRegistered(sb, slug, displayName);
+        rows.push({ id: `proj-${slug}`, name: displayName, slug });
+      })
+    );
+  }
+
   const aggregates = await Promise.all(rows.map((r) => computeSlugAggregate(sb, r.slug)));
 
   const projects: ProjectTraffic[] = rows.map((r, i) => ({
@@ -642,7 +803,7 @@ async function aggregateFromSupabase(sb: SupabaseClient): Promise<AggregatedProj
     slug: r.slug,
     ...aggregates[i],
   }));
-  projects.sort((a, b) => b.siteVisits - a.siteVisits);
+  projects.sort((a, b) => b.siteVisits - a.siteVisits || a.name.localeCompare(b.name));
 
   // Persiste o snapshot em project_traffic (no máximo 1x por janela de throttle).
   const now = Date.now();
@@ -653,9 +814,17 @@ async function aggregateFromSupabase(sb: SupabaseClient): Promise<AggregatedProj
     }
   });
 
+  const hasRecent = (recentEvents.data ?? []).length > 0;
+  let hasRealEvents = hasRecent;
+  if (!hasRealEvents) {
+    const anyEvent = await sb.from('tracking_events').select('id').limit(1);
+    if (!anyEvent.error) hasRealEvents = (anyEvent.data ?? []).length > 0;
+  }
+
   return {
     source: 'supabase',
-    hasRealEvents: (anyEvent.data ?? []).length > 0,
+    hasRealEvents,
+    hasRegisteredProjects: projects.length > 0,
     projects,
   };
 }

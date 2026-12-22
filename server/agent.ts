@@ -17,6 +17,11 @@ import {
   registerDedupProspect,
   type DedupKeys,
 } from './supabaseServer';
+import {
+  recordOutscraperUsage,
+  reserveOutscraperQuota,
+  type QuotaReservation,
+} from './outscraperQuota';
 
 const VALID_STAGES: StageId[] = [
   'prospeccao',
@@ -219,6 +224,10 @@ export interface AgentOperateRequest {
 export interface AgentOperateResponse {
   reply: string;
   operations: AgentOperation[];
+  /** Provedor de IA que respondeu (opcional, retrocompatível). */
+  provider?: 'muse' | 'gemini';
+  /** Modelo usado na resposta (opcional, retrocompatível). */
+  model?: string;
 }
 
 function normalizeStage(val: unknown): StageId {
@@ -565,21 +574,163 @@ function buildOperation(
   }
 }
 
-export async function runAgentOperation(
-  req: AgentOperateRequest
-): Promise<AgentOperateResponse> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    return {
-      reply:
-        'A chave GEMINI_API_KEY não está configurada no servidor. Adicione GEMINI_API_KEY no arquivo .env na raiz do projeto e reinicie o servidor para habilitar o Agente Operacional.',
-      operations: [],
-    };
+// ---------------------------------------------------------------------------
+// Seleção de provedor de IA (Muse OpenAI-compatible ou Gemini)
+// ---------------------------------------------------------------------------
+
+export class AgentProviderError extends Error {
+  provider: 'muse' | 'gemini';
+  status?: number;
+  constructor(
+    provider: 'muse' | 'gemini',
+    message: string,
+    status?: number,
+    cause?: unknown
+  ) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.name = 'AgentProviderError';
+    this.provider = provider;
+    this.status = status;
+  }
+}
+
+export interface MuseConfig {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+}
+
+export type ResolvedProvider =
+  | { provider: 'gemini' }
+  | { provider: 'muse'; muse: MuseConfig | null };
+
+const MUSE_DEFAULT_BASE_URL = 'https://api.meta.ai/v1';
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+const MUSE_DEFAULT_MODEL = 'muse-ember-1.1';
+const OPENROUTER_DEFAULT_MODEL = 'meta/muse-spark-1.2';
+const MUSE_TIMEOUT_MS = 45_000;
+const MUSE_MAX_ROUNDS = 5;
+
+/** Remove espaços e aspas das pontas (valores colados do .env). */
+function cleanEnv(value: string | undefined): string {
+  return (value ?? '')
+    .trim()
+    .replace(/^["']+|["']+$/g, '')
+    .trim();
+}
+
+/**
+ * AI_PROVIDER: 'muse' | 'gemini' | 'auto' (padrão). Em 'auto', usa Muse quando
+ * MUSE_API_KEY (ou MODEL_API_KEY) existe; senão Gemini.
+ * `muse: null` significa "Muse pedido, mas sem chave".
+ */
+export function resolveAiProvider(
+  env: NodeJS.ProcessEnv = process.env
+): ResolvedProvider {
+  const pref = cleanEnv(env.AI_PROVIDER).toLowerCase();
+  const apiKey = cleanEnv(env.MUSE_API_KEY) || cleanEnv(env.MODEL_API_KEY);
+
+  if (pref === 'gemini') return { provider: 'gemini' };
+  if (pref === 'muse' && !apiKey) return { provider: 'muse', muse: null };
+  if (pref !== 'muse' && !apiKey) return { provider: 'gemini' };
+
+  const isOpenRouterKey = apiKey.startsWith('sk-or-');
+  const baseUrl =
+    cleanEnv(env.MUSE_BASE_URL) ||
+    (isOpenRouterKey ? OPENROUTER_BASE_URL : MUSE_DEFAULT_BASE_URL);
+  const model =
+    cleanEnv(env.MUSE_MODEL) ||
+    (isOpenRouterKey ? OPENROUTER_DEFAULT_MODEL : MUSE_DEFAULT_MODEL);
+  return { provider: 'muse', muse: { apiKey, baseUrl, model } };
+}
+
+// ---------------------------------------------------------------------------
+// Execução compartilhada das ferramentas (Gemini e Muse usam as mesmas regras)
+// ---------------------------------------------------------------------------
+
+interface ToolRunContext {
+  req: AgentOperateRequest;
+  operations: AgentOperation[];
+  /** Empresas/telefones criados nesta rodada (evita duplicata dentro da mesma conversa) */
+  createdThisRun: DedupKeys;
+}
+
+async function executeCrmTool(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: ToolRunContext
+): Promise<Record<string, unknown>> {
+  const { req, operations, createdThisRun } = ctx;
+
+  if (name === 'search_prospects_no_site') {
+    const dedupKeys = await getExistingDedupKeys(req.clients);
+    createdThisRun.phones.forEach((p) => dedupKeys.phones.add(p));
+    createdThisRun.companies.forEach((n) => dedupKeys.companies.add(n));
+    return searchProspectsWithoutWebsite(
+      String(args.segment ?? ''),
+      String(args.city ?? ''),
+      Number(args.limit ?? 5),
+      dedupKeys
+    );
   }
 
-  const ai = new GoogleGenAI({ apiKey });
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  if (name === 'create_client') {
+    const company = typeof args.company === 'string' ? args.company.trim() : '';
+    const phone = typeof args.phone === 'string' ? args.phone.trim() : '';
+    const normalizedCompany = normalizeCompany(company);
+    const normalizedPhone = normalizePhone(phone);
 
+    let duplicate = false;
+    if (normalizedCompany) {
+      const keys = await getExistingDedupKeys(req.clients);
+      duplicate =
+        keys.companies.has(normalizedCompany) ||
+        createdThisRun.companies.has(normalizedCompany) ||
+        (normalizedPhone !== '' &&
+          (keys.phones.has(normalizedPhone) ||
+            createdThisRun.phones.has(normalizedPhone)));
+    }
+
+    if (duplicate) {
+      return {
+        ok: false,
+        duplicate: true,
+        error: `A empresa "${company}" já está cadastrada no funil (mesmo nome ou telefone). Nenhum card foi criado; não tente cadastrá-la novamente.`,
+      };
+    }
+
+    const { operation, toolResult } = buildOperation(
+      name,
+      args,
+      req.clients,
+      req.activities,
+      req.mode
+    );
+    if (operation) {
+      operations.push(operation);
+      if (normalizedCompany) createdThisRun.companies.add(normalizedCompany);
+      if (normalizedPhone) createdThisRun.phones.add(normalizedPhone);
+      // Só grava no dedup global quando o card é de fato criado (modo automático).
+      // Em modo "revisar", o front chama POST /api/dedup/register após aprovar.
+      if (operation.status === 'executed') {
+        await registerDedupProspect(company, phone);
+      }
+    }
+    return toolResult;
+  }
+
+  const { operation, toolResult } = buildOperation(
+    name,
+    args,
+    req.clients,
+    req.activities,
+    req.mode
+  );
+  if (operation) operations.push(operation);
+  return toolResult;
+}
+
+function buildSystemInstruction(req: AgentOperateRequest): string {
   const compactClients = req.clients.map((c) => ({
     id: c.id,
     company: c.company,
@@ -602,7 +753,7 @@ export async function runAgentOperation(
     completed: a.completed,
   }));
 
-  const systemInstruction = `Você é o Agente Operacional do LabThec Magalhães (gestão B2B).
+  return `Você é o Agente Operacional do LabThec Magalhães (gestão B2B).
 Data atual: ${req.currentDate}
 Modo de execução: ${
     req.mode === 'auto'
@@ -616,9 +767,135 @@ Atividades: ${JSON.stringify(compactActivities)}
 
 Regras:
 - Responda sempre em português do Brasil, de forma objetiva, executiva e sem enrolação.
-- Quando o usuário pedir para buscar empresas sem site na internet, chame search_prospects_no_site primeiro. Para cada empresa retornada sem site, chame create_client (na etapa "prospeccao", sempre passando o phone retornado pela busca) para preencher automaticamente o CRM e chame send_whatsapp_prospect para preparar a abordagem personalizada de site/automação. A busca já descarta empresas que existem no funil; se create_client responder que a empresa já está cadastrada, não tente criá-la de novo nem prepare WhatsApp para ela.
+- Quando o usuário pedir para buscar empresas sem site na internet, chame search_prospects_no_site primeiro. Para cada empresa retornada sem site, chame create_client (na etapa "prospeccao", sempre passando o phone retornado pela busca) para preencher automaticamente o CRM e chame send_whatsapp_prospect para preparar a abordagem personalizada de site/automação. A busca já descarta empresas que existem no funil; quando o resultado trouxer outscraperQuota, informe brevemente ao usuário o saldo restante da cota da Outscraper (remaining de limit) e, se vier outscraperWarning, avise que a Outscraper foi bloqueada para evitar cobrança extra; se create_client responder que a empresa já está cadastrada, não tente criá-la de novo nem prepare WhatsApp para ela.
 - Quando o usuário pedir mudanças no funil, criação de follow-ups, notas, novos clientes ou atualizações, use as ferramentas disponíveis com os IDs exatos do snapshot.
 - Para consultas/análises sem alteração, responda diretamente com números reais do snapshot.`;
+}
+
+function finalizeReply(
+  finalReply: string,
+  operations: AgentOperation[]
+): string {
+  return (
+    finalReply ||
+    (operations.length > 0
+      ? `${operations.length} operação(ões) preparada(s) no CRM.`
+      : 'Análise concluída sem alterações pendentes.')
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Entrada principal
+// ---------------------------------------------------------------------------
+
+export async function runAgentOperation(
+  req: AgentOperateRequest
+): Promise<AgentOperateResponse> {
+  const resolved = resolveAiProvider();
+
+  if (resolved.provider === 'muse') {
+    if (!resolved.muse) {
+      return {
+        reply:
+          'AI_PROVIDER=muse está ativo, mas a chave MUSE_API_KEY (ou MODEL_API_KEY) não está configurada no servidor. Adicione a chave no arquivo .env na raiz do projeto e reinicie o servidor para habilitar o Agente Operacional.',
+        operations: [],
+        provider: 'muse',
+      };
+    }
+    try {
+      return await runMuseOperation(req, resolved.muse);
+    } catch (err) {
+      if (err instanceof AgentProviderError) throw err;
+      throw new AgentProviderError(
+        'muse',
+        errorMessageOf(err, resolved.muse.apiKey),
+        undefined,
+        err
+      );
+    }
+  }
+
+  try {
+    return await runGeminiOperation(req);
+  } catch (err) {
+    if (err instanceof AgentProviderError) throw err;
+    const status = (err as { status?: unknown } | null)?.status;
+    throw new AgentProviderError(
+      'gemini',
+      errorMessageOf(err),
+      typeof status === 'number' ? status : undefined,
+      err
+    );
+  }
+}
+
+function errorMessageOf(err: unknown, secret?: string): string {
+  let msg = err instanceof Error ? err.message : String(err);
+  if (secret) msg = msg.split(secret).join('***');
+  return msg;
+}
+
+/** Mensagem amigável para falhas do provedor de IA (Muse ou Gemini), sem vazar chaves. */
+export function friendlyAgentError(err: unknown): string {
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  const provider = err instanceof AgentProviderError ? err.provider : null;
+  const rawStatus = (err as { status?: unknown } | null)?.status;
+  const status = typeof rawStatus === 'number' ? rawStatus : undefined;
+
+  const label = provider === 'muse' ? 'Muse' : provider === 'gemini' ? 'Gemini' : 'da IA';
+  const keyName =
+    provider === 'muse'
+      ? 'MUSE_API_KEY (ou MODEL_API_KEY)'
+      : provider === 'gemini'
+        ? 'GEMINI_API_KEY'
+        : 'chave do provedor de IA (MUSE_API_KEY ou GEMINI_API_KEY)';
+
+  const authError =
+    status === 401 ||
+    status === 403 ||
+    /\bHTTP (401|403)\b|unauthori[sz]ed|permission[_ ]denied|invalid[_ ]?(api[_ ]?)?key|api[_ ]?key[^.]*\b(invalid|not valid|expired|missing)\b/i.test(
+      rawMessage
+    );
+  const rateLimit =
+    status === 429 ||
+    /\bHTTP 429\b|\b429\b|quota|rate[ _-]?limit|resource_exhausted|too many requests/i.test(
+      rawMessage
+    );
+  const timeout = /timeout|timed out|aborted due to/i.test(rawMessage);
+
+  if (authError) {
+    return `Chave ${keyName} inválida, expirada ou sem permissão. Confira a chave no .env e reinicie o servidor.`;
+  }
+  if (rateLimit) {
+    return `Limite de requisições/cota da API ${label === 'da IA' ? 'de IA' : label} atingido. Aguarde e tente novamente.`;
+  }
+  if (timeout) {
+    return `A API ${label === 'da IA' ? 'de IA' : label} demorou demais para responder. Tente novamente em instantes.`;
+  }
+  const base = 'Falha ao processar solicitação do Agente Operacional.';
+  return rawMessage ? `${base} (${rawMessage.slice(0, 180)})` : base;
+}
+
+// ---------------------------------------------------------------------------
+// Gemini
+// ---------------------------------------------------------------------------
+
+async function runGeminiOperation(
+  req: AgentOperateRequest
+): Promise<AgentOperateResponse> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim().replace(/^["']|["']$/g, '');
+  if (!apiKey) {
+    return {
+      reply:
+        'A chave GEMINI_API_KEY não está configurada no servidor. Adicione GEMINI_API_KEY no arquivo .env na raiz do projeto (ou configure MUSE_API_KEY para usar o Muse) e reinicie o servidor para habilitar o Agente Operacional.',
+      operations: [],
+      provider: 'gemini',
+    };
+  }
+
+  const ai = new GoogleGenAI({ apiKey });
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+  const systemInstruction = buildSystemInstruction(req);
 
   const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [
     ...(req.history ?? []).slice(-6).map((h) => ({
@@ -630,10 +907,13 @@ Regras:
 
   const operations: AgentOperation[] = [];
   let finalReply = '';
-  // Empresas/telefones criados nesta rodada (evita duplicata dentro da mesma conversa)
-  const createdThisRun: DedupKeys = { phones: new Set(), companies: new Set() };
+  const ctx: ToolRunContext = {
+    req,
+    operations,
+    createdThisRun: { phones: new Set(), companies: new Set() },
+  };
 
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < 5; round++) {
     const response = await ai.models.generateContent({
       model,
       contents,
@@ -652,99 +932,26 @@ Regras:
 
     const functionResponseParts: Array<Record<string, unknown>> = [];
     for (const fc of functionCalls) {
+      const name = fc.name ?? '';
       const args = (fc.args ?? {}) as Record<string, unknown>;
-      if (fc.name === 'search_prospects_no_site') {
-        const dedupKeys = await getExistingDedupKeys(req.clients);
-        createdThisRun.phones.forEach((p) => dedupKeys.phones.add(p));
-        createdThisRun.companies.forEach((n) => dedupKeys.companies.add(n));
-        const searchResult = await searchProspectsWithoutWebsite(
-          String(args.segment ?? ''),
-          String(args.city ?? ''),
-          Number(args.limit ?? 5),
-          dedupKeys
-        );
-        functionResponseParts.push({
-          functionResponse: {
-            name: fc.name,
-            response: searchResult,
-          },
-        });
-      } else if (fc.name === 'create_client') {
-        const company = typeof args.company === 'string' ? args.company.trim() : '';
-        const phone = typeof args.phone === 'string' ? args.phone.trim() : '';
-        const normalizedCompany = normalizeCompany(company);
-        const normalizedPhone = normalizePhone(phone);
-
-        let duplicate = false;
-        if (normalizedCompany) {
-          const keys = await getExistingDedupKeys(req.clients);
-          duplicate =
-            keys.companies.has(normalizedCompany) ||
-            createdThisRun.companies.has(normalizedCompany) ||
-            (normalizedPhone !== '' &&
-              (keys.phones.has(normalizedPhone) ||
-                createdThisRun.phones.has(normalizedPhone)));
-        }
-
-        if (duplicate) {
-          functionResponseParts.push({
-            functionResponse: {
-              name: fc.name,
-              response: {
-                ok: false,
-                duplicate: true,
-                error: `A empresa "${company}" já está cadastrada no funil (mesmo nome ou telefone). Nenhum card foi criado; não tente cadastrá-la novamente.`,
-              },
-            },
-          });
-          continue;
-        }
-
-        const { operation, toolResult } = buildOperation(
-          fc.name,
-          args,
-          req.clients,
-          req.activities,
-          req.mode
-        );
-        if (operation) {
-          operations.push(operation);
-          if (normalizedCompany) createdThisRun.companies.add(normalizedCompany);
-          if (normalizedPhone) createdThisRun.phones.add(normalizedPhone);
-          // Só grava no dedup global quando o card é de fato criado (modo automático).
-          // Em modo "revisar", o front chama POST /api/dedup/register após aprovar.
-          if (operation.status === 'executed') {
-            await registerDedupProspect(company, phone);
-          }
-        }
-        functionResponseParts.push({
-          functionResponse: {
-            name: fc.name,
-            response: toolResult,
-          },
-        });
-      } else {
-        const { operation, toolResult } = buildOperation(
-          fc.name ?? '',
-          args,
-          req.clients,
-          req.activities,
-          req.mode
-        );
-        if (operation) operations.push(operation);
-        functionResponseParts.push({
-          functionResponse: {
-            name: fc.name ?? '',
-            response: toolResult,
-          },
-        });
-      }
+      const toolResult = await executeCrmTool(name, args, ctx);
+      functionResponseParts.push({
+        functionResponse: { name, response: toolResult },
+      });
     }
 
-    contents.push({
-      role: 'model',
-      parts: functionCalls.map((fc) => ({ functionCall: fc })),
-    });
+    const modelContent = response.candidates?.[0]?.content;
+    if (modelContent?.parts?.length) {
+      contents.push({
+        role: 'model',
+        parts: modelContent.parts as Array<Record<string, unknown>>,
+      });
+    } else {
+      contents.push({
+        role: 'model',
+        parts: functionCalls.map((fc) => ({ functionCall: fc })),
+      });
+    }
     contents.push({
       role: 'user',
       parts: functionResponseParts,
@@ -752,24 +959,403 @@ Regras:
   }
 
   return {
-    reply:
-      finalReply ||
-      (operations.length > 0
-        ? `${operations.length} operação(ões) preparada(s) no CRM.`
-        : 'Análise concluída sem alterações pendentes.'),
+    reply: finalizeReply(finalReply, operations),
     operations,
+    provider: 'gemini',
+    model,
   };
 }
 
-async function searchProspectsWithoutWebsite(
+// ---------------------------------------------------------------------------
+// Muse (API OpenAI-compatible: POST {baseUrl}/chat/completions com tools)
+// ---------------------------------------------------------------------------
+
+/** Converte o schema do Gemini (tipos em maiúsculo) para JSON Schema padrão (minúsculo). */
+function toJsonSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(toJsonSchema);
+  if (node && typeof node === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      out[key] =
+        key === 'type' && typeof value === 'string'
+          ? value.toLowerCase()
+          : toJsonSchema(value);
+    }
+    return out;
+  }
+  return node;
+}
+
+function buildOpenAiTools(): Array<{
+  type: 'function';
+  function: { name: string; description: string; parameters: unknown };
+}> {
+  return CRM_FUNCTION_DECLARATIONS.map((d) => ({
+    type: 'function' as const,
+    function: {
+      name: d.name ?? '',
+      description: d.description ?? '',
+      parameters: d.parameters
+        ? toJsonSchema(d.parameters)
+        : { type: 'object', properties: {} },
+    },
+  }));
+}
+
+interface MuseToolCall {
+  id?: string;
+  type?: string;
+  function?: { name?: string; arguments?: unknown };
+}
+
+function parseToolArguments(raw: unknown): Record<string, unknown> {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw !== 'string' || !raw.trim()) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function extractMessageText(content: unknown): string {
+  if (typeof content === 'string') return content.trim();
+  if (Array.isArray(content)) {
+    return content
+      .map((block) => {
+        if (typeof block === 'string') return block;
+        if (block && typeof block === 'object') {
+          const b = block as { type?: unknown; text?: unknown };
+          if ((b.type === undefined || b.type === 'text') && typeof b.text === 'string') {
+            return b.text;
+          }
+        }
+        return '';
+      })
+      .join('')
+      .trim();
+  }
+  return '';
+}
+
+async function summarizeMuseError(resp: Response, apiKey: string): Promise<string> {
+  let detail = '';
+  try {
+    const text = await resp.text();
+    try {
+      const data = JSON.parse(text) as {
+        error?: { message?: unknown } | string;
+        message?: unknown;
+      };
+      const e = data.error;
+      detail =
+        (typeof e === 'string' ? e : typeof e?.message === 'string' ? e.message : '') ||
+        (typeof data.message === 'string' ? data.message : '') ||
+        text;
+    } catch {
+      detail = text;
+    }
+  } catch {
+    detail = resp.statusText;
+  }
+  return detail.split(apiKey).join('***').replace(/\s+/g, ' ').trim().slice(0, 200);
+}
+
+async function runMuseOperation(
+  req: AgentOperateRequest,
+  cfg: MuseConfig
+): Promise<AgentOperateResponse> {
+  const endpoint = `${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`;
+  const tools = buildOpenAiTools();
+
+  const messages: Array<Record<string, unknown>> = [
+    { role: 'system', content: buildSystemInstruction(req) },
+    ...(req.history ?? []).slice(-6).map((h) => ({
+      role: h.role === 'assistant' ? 'assistant' : 'user',
+      content: h.content,
+    })),
+    { role: 'user', content: req.message },
+  ];
+
+  const operations: AgentOperation[] = [];
+  let finalReply = '';
+  const ctx: ToolRunContext = {
+    req,
+    operations,
+    createdThisRun: { phones: new Set(), companies: new Set() },
+  };
+
+  for (let round = 0; round < MUSE_MAX_ROUNDS; round++) {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages,
+        tools,
+        tool_choice: 'auto',
+        temperature: 0.2,
+      }),
+      signal: AbortSignal.timeout(MUSE_TIMEOUT_MS),
+    });
+
+    if (!resp.ok) {
+      const summary = await summarizeMuseError(resp, cfg.apiKey);
+      throw new AgentProviderError(
+        'muse',
+        `Muse API respondeu HTTP ${resp.status}${summary ? `: ${summary}` : ''}`,
+        resp.status
+      );
+    }
+
+    const data = (await resp.json()) as {
+      choices?: Array<{
+        message?: { content?: unknown; tool_calls?: MuseToolCall[] };
+      }>;
+    };
+    const msg = data.choices?.[0]?.message;
+    const toolCalls = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
+
+    if (!msg || toolCalls.length === 0) {
+      finalReply = extractMessageText(msg?.content);
+      break;
+    }
+
+    // Garante ids para parear cada resposta de ferramenta com a chamada.
+    const calls = toolCalls.map((tc, i) => ({
+      ...tc,
+      id: tc.id || `call_${round}_${i}`,
+    }));
+    messages.push({
+      role: 'assistant',
+      content: msg.content ?? null,
+      tool_calls: calls,
+    });
+
+    for (const tc of calls) {
+      const name = tc.function?.name ?? '';
+      const args = parseToolArguments(tc.function?.arguments);
+      const toolResult = await executeCrmTool(name, args, ctx);
+      messages.push({
+        role: 'tool',
+        tool_call_id: tc.id,
+        name,
+        content: JSON.stringify(toolResult),
+      });
+    }
+  }
+
+  return {
+    reply: finalizeReply(finalReply, operations),
+    operations,
+    provider: 'muse',
+    model: cfg.model,
+  };
+}
+
+const OUTSCRAPER_DEFAULT_URL = 'https://api.outscraper.com/maps/search-v3';
+const OUTSCRAPER_TIMEOUT_MS = 30_000;
+/** Sites que são só rede social/atalho: a empresa ainda não tem site próprio. */
+const SOCIAL_ONLY_HOST =
+  /(^|\.)(instagram\.com|facebook\.com|fb\.com|wa\.me|linktr\.ee)$/i;
+
+interface OutscraperPlace {
+  name?: string;
+  phone?: string;
+  site?: string | null;
+  website?: string | null;
+  full_address?: string;
+  address?: string;
+  street?: string;
+  city?: string;
+  rating?: number;
+  reviews?: number;
+  category?: string;
+  type?: string;
+}
+
+/** true quando o site é vazio ou aponta só para rede social/atalho. */
+function hasNoOwnWebsite(url: string | null | undefined): boolean {
+  const raw = (url ?? '').trim();
+  if (!raw) return true;
+  try {
+    const host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`)
+      .hostname;
+    return SOCIAL_ONLY_HOST.test(host);
+  } catch {
+    return false;
+  }
+}
+
+async function searchViaOutscraper(
+  outscraperKey: string,
+  segment: string,
+  city: string,
+  maxResults: number,
+  dedup: DedupKeys,
+  reservation: Extract<QuotaReservation, { allowed: true }>
+): Promise<Record<string, unknown>> {
+  const baseUrl =
+    cleanEnv(process.env.OUTSCRAPER_BASE_URL) || OUTSCRAPER_DEFAULT_URL;
+  const query = `${segment} em ${city}`;
+  const params = new URLSearchParams({
+    query,
+    // Nunca maior que a cota restante nem que OUTSCRAPER_MAX_PER_SEARCH.
+    limit: String(reservation.fetchLimit),
+    language: 'pt',
+    region: 'BR',
+    async: 'false',
+    dropDuplicates: 'true',
+  });
+
+  try {
+    const resp = await fetch(`${baseUrl}?${params.toString()}`, {
+      method: 'GET',
+      headers: { 'X-API-KEY': outscraperKey, Accept: 'application/json' },
+      signal: AbortSignal.timeout(OUTSCRAPER_TIMEOUT_MS),
+    });
+    if (!resp.ok) {
+      if (resp.status === 401 || resp.status === 403) {
+        return {
+          ok: false,
+          error: 'Chave OUTSCRAPER_API_KEY inválida ou sem permissão.',
+        };
+      }
+      if (resp.status === 402 || resp.status === 429) {
+        return {
+          ok: false,
+          error: 'Limite de créditos ou requisições da API Outscraper atingido.',
+        };
+      }
+      return { ok: false, error: `Outscraper API retornou HTTP ${resp.status}.` };
+    }
+
+    let places: OutscraperPlace[];
+    try {
+      const data = (await resp.json()) as {
+        status?: string;
+        data?: Array<OutscraperPlace[] | OutscraperPlace>;
+      };
+      places = ((data.data ?? []) as Array<OutscraperPlace[] | OutscraperPlace>)
+        .flat()
+        .filter((p): p is OutscraperPlace => !!p && typeof p === 'object');
+    } catch {
+      // HTTP 200 mas corpo ilegível: o custo é desconhecido, então conta o pedido inteiro.
+      reservation.release();
+      const q = recordOutscraperUsage(reservation.fetchLimit, query);
+      return {
+        ok: false,
+        error: 'A Outscraper respondeu, mas não consegui ler os dados.',
+        outscraperQuota: q,
+      };
+    }
+
+    // A Outscraper cobra por registro retornado, antes dos nossos filtros.
+    reservation.release();
+    const outscraperQuota = recordOutscraperUsage(places.length, query);
+
+    const withoutSite = places
+      .filter((p) => hasNoOwnWebsite(p.site ?? p.website))
+      .map((p) => ({
+        company: p.name || 'Empresa sem nome',
+        phone: p.phone || '',
+        address:
+          p.full_address ||
+          p.address ||
+          [p.street, p.city].filter(Boolean).join(', ') ||
+          '',
+        rating: typeof p.rating === 'number' ? p.rating : null,
+        reviews: typeof p.reviews === 'number' ? p.reviews : 0,
+        segment: p.category || p.type || segment,
+      }));
+
+    // Quem tem telefone vem primeiro (ordem relativa mantida).
+    const rawProspects = [
+      ...withoutSite.filter((p) => p.phone),
+      ...withoutSite.filter((p) => !p.phone),
+    ];
+
+    const { kept, skippedDuplicates } = dropKnownProspects(
+      rawProspects,
+      dedup,
+      maxResults
+    );
+
+    return {
+      ok: true,
+      source: 'Outscraper Google Maps',
+      count: kept.length,
+      skippedDuplicates,
+      prospects: kept,
+      outscraperQuota,
+    };
+  } catch (err) {
+    // Nunca repassa err.message cru: a URL/cabeçalhos da requisição não devem vazar.
+    const timedOut = err instanceof Error && err.name === 'TimeoutError';
+    if (timedOut) {
+      // A Outscraper pode ter processado e cobrado: conta o pedido por segurança.
+      reservation.release();
+      const q = recordOutscraperUsage(reservation.fetchLimit, query);
+      return {
+        ok: false,
+        error: 'A Outscraper demorou demais para responder. Tente novamente.',
+        outscraperQuota: q,
+      };
+    }
+    return { ok: false, error: 'Falha ao consultar a Outscraper.' };
+  } finally {
+    reservation.release();
+  }
+}
+
+export async function searchProspectsWithoutWebsite(
   segment: string,
   city: string,
   limit: number,
   dedup: DedupKeys
 ): Promise<Record<string, unknown>> {
   const maxResults = Math.min(10, Math.max(1, Number(limit) || 5));
+  const outscraperKey = cleanEnv(process.env.OUTSCRAPER_API_KEY);
   const serperKey = process.env.SERPER_API_KEY?.trim();
   const googlePlacesKey = process.env.GOOGLE_PLACES_API_KEY?.trim();
+
+  if (outscraperKey) {
+    const reservation = reserveOutscraperQuota(maxResults);
+    if (reservation.allowed) {
+      return searchViaOutscraper(
+        outscraperKey,
+        segment,
+        city,
+        maxResults,
+        dedup,
+        reservation
+      );
+    }
+    // Cota esgotada (ou arquivo de uso ilegível): NÃO chama a Outscraper.
+    const q = reservation.quota;
+    const fallback = await searchViaOpenStreetMapScraper(
+      segment,
+      city,
+      maxResults,
+      dedup
+    );
+    return {
+      ...fallback,
+      outscraperQuota: q,
+      outscraperWarning:
+        reservation.reason === 'corrupt'
+          ? 'Outscraper bloqueada por segurança: o arquivo de controle de cota (.outscraper-usage.json) está ilegível. Apague ou corrija o arquivo. Usei o OpenStreetMap gratuito.'
+          : `Outscraper bloqueada ao atingir ${q.limit} registros em ${q.windowDays} dias, para evitar cobrança extra. Usei o OpenStreetMap gratuito, que traz menos dados.`,
+    };
+  }
 
   if (serperKey) {
     try {
@@ -947,6 +1533,83 @@ function buildOsmFilter(segment: string): string {
   return '["shop"]';
 }
 
+const OVERPASS_MIRRORS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
+
+async function queryOverpassWithFallback(
+  overpassQuery: string
+): Promise<{ elements?: Array<{ tags?: Record<string, string> }> } | null> {
+  for (const endpoint of OVERPASS_MIRRORS) {
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'LabThec-Magalhaes-CRM/1.0',
+        },
+        body: `data=${encodeURIComponent(overpassQuery)}`,
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (resp.ok) {
+        return (await resp.json()) as {
+          elements?: Array<{ tags?: Record<string, string> }>;
+        };
+      }
+    } catch {
+      // Tenta próximo mirror do Overpass
+    }
+  }
+  return null;
+}
+
+async function searchViaNominatimFallback(
+  segment: string,
+  city: string
+): Promise<Array<{ company: string; phone: string; address: string; segment: string }>> {
+  const resp = await fetch(
+    `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+      `${segment} ${city}`.trim()
+    )}&format=json&extratags=1&addressdetails=1&limit=20`,
+    {
+      headers: {
+        'User-Agent': 'LabThec-Magalhaes-CRM/1.0',
+      },
+      signal: AbortSignal.timeout(10_000),
+    }
+  );
+  if (!resp.ok) return [];
+  const items = (await resp.json()) as Array<{
+    name?: string;
+    display_name?: string;
+    extratags?: Record<string, string>;
+  }>;
+
+  return items
+    .filter((item) => {
+      const tags = item.extratags ?? {};
+      const hasSite = Boolean(tags.website || tags['contact:website'] || tags.url);
+      return Boolean(item.name || item.display_name) && !hasSite;
+    })
+    .map((item) => {
+      const tags = item.extratags ?? {};
+      const phone =
+        tags.phone ||
+        tags['contact:phone'] ||
+        tags['contact:whatsapp'] ||
+        tags['contact:mobile'] ||
+        '';
+      return {
+        company: item.name || (item.display_name ?? '').split(',')[0].trim(),
+        phone,
+        address: item.display_name ?? city,
+        segment,
+      };
+    });
+}
+
 async function searchViaOpenStreetMapScraper(
   segment: string,
   city: string,
@@ -962,6 +1625,7 @@ async function searchViaOpenStreetMapScraper(
         headers: {
           'User-Agent': 'LabThec-Magalhaes-CRM/1.0',
         },
+        signal: AbortSignal.timeout(10_000),
       }
     );
     if (!nomResp.ok) {
@@ -994,54 +1658,46 @@ async function searchViaOpenStreetMapScraper(
 out center 60;
 `;
 
-    const overResp = await fetch('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'User-Agent': 'LabThec-Magalhaes-CRM/1.0',
-      },
-      body: `data=${encodeURIComponent(overpassQuery)}`,
-    });
+    let candidates: Array<{
+      company: string;
+      phone: string;
+      address: string;
+      segment: string;
+    }> = [];
+    let sourceLabel = 'OpenStreetMap Scraper (Gratuito)';
 
-    if (!overResp.ok) {
-      return {
-        ok: false,
-        error: `Overpass API retornou HTTP ${overResp.status}.`,
-      };
+    const overData = await queryOverpassWithFallback(overpassQuery);
+    if (overData) {
+      candidates = (overData.elements ?? [])
+        .map((el) => el.tags ?? {})
+        .filter((tags) => {
+          if (!tags.name) return false;
+          const hasSite = Boolean(
+            tags.website || tags['contact:website'] || tags.url
+          );
+          return !hasSite;
+        })
+        .map((tags) => {
+          const phone =
+            tags.phone ||
+            tags['contact:phone'] ||
+            tags['contact:whatsapp'] ||
+            tags['contact:mobile'] ||
+            '';
+          const street = tags['addr:street'] || '';
+          const number = tags['addr:housenumber'] || '';
+          const address = [street, number, city].filter(Boolean).join(', ');
+          return {
+            company: tags.name,
+            phone,
+            address,
+            segment,
+          };
+        });
+    } else {
+      candidates = await searchViaNominatimFallback(segment, city);
+      sourceLabel = 'OpenStreetMap Nominatim (Fallback)';
     }
-
-    const overData = (await overResp.json()) as {
-      elements?: Array<{
-        tags?: Record<string, string>;
-      }>;
-    };
-
-    const candidates = (overData.elements ?? [])
-      .map((el) => el.tags ?? {})
-      .filter((tags) => {
-        if (!tags.name) return false;
-        const hasSite = Boolean(
-          tags.website || tags['contact:website'] || tags.url
-        );
-        return !hasSite;
-      })
-      .map((tags) => {
-        const phone =
-          tags.phone ||
-          tags['contact:phone'] ||
-          tags['contact:whatsapp'] ||
-          tags['contact:mobile'] ||
-          '';
-        const street = tags['addr:street'] || '';
-        const number = tags['addr:housenumber'] || '';
-        const address = [street, number, city].filter(Boolean).join(', ');
-        return {
-          company: tags.name,
-          phone,
-          address,
-          segment,
-        };
-      });
 
     // Prioriza empresas que possuem telefone cadastrado
     candidates.sort((a, b) => (b.phone ? 1 : 0) - (a.phone ? 1 : 0));
@@ -1049,7 +1705,7 @@ out center 60;
 
     return {
       ok: true,
-      source: 'OpenStreetMap Scraper (Gratuito)',
+      source: sourceLabel,
       count: kept.length,
       skippedDuplicates,
       prospects: kept,

@@ -29,7 +29,12 @@ import { KanbanBoard } from './components/KanbanBoard';
 import { ClientsTableView } from './components/ClientsTableView';
 import { ActivitiesView } from './components/ActivitiesView';
 import { ReportsView } from './components/ReportsView';
-import { AdsView } from './components/AdsView';
+import {
+  AdsView,
+  type DeleteProjectResult,
+  type RegisterProjectInput,
+  type RegisterProjectResult,
+} from './components/AdsView';
 import { ClientDrawer } from './components/ClientDrawer';
 import { NewClientModal } from './components/NewClientModal';
 import { AgentPanel } from './components/AgentPanel';
@@ -55,7 +60,16 @@ import {
 interface AdsTrafficResponse {
   source: 'supabase' | 'memory';
   hasRealEvents: boolean;
+  hasRegisteredProjects?: boolean;
   projects: ProjectTraffic[];
+}
+
+/** Resposta de POST /api/ads/projects (contrato do back-end). */
+interface AdsProjectResponse {
+  ok: boolean;
+  project?: ProjectTraffic;
+  stored?: 'supabase' | 'memory';
+  error?: string;
 }
 
 /** Evento de GET /api/whatsapp/events (contrato do back-end). */
@@ -144,6 +158,7 @@ export function App() {
     loadFromStorage(STORAGE_KEYS.projectTraffic, INITIAL_PROJECT_TRAFFIC)
   );
   const [hasRealEvents, setHasRealEvents] = useState(false);
+  const [hasRegisteredProjects, setHasRegisteredProjects] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const clientsRef = useRef(clients);
   const waSinceRef = useRef<string | null>(null);
@@ -245,16 +260,76 @@ export function App() {
     }
     if (!data) return;
 
-    if (data.hasRealEvents && Array.isArray(data.projects) && data.projects.length > 0) {
+    const hasServerProjects = Array.isArray(data.projects) && data.projects.length > 0;
+    if (hasServerProjects && (data.hasRealEvents || data.hasRegisteredProjects)) {
       setProjectTraffic(data.projects);
-      setHasRealEvents(true);
+      setHasRealEvents(Boolean(data.hasRealEvents));
+      setHasRegisteredProjects(Boolean(data.hasRegisteredProjects));
       return;
     }
 
     setHasRealEvents(false);
+    setHasRegisteredProjects(false);
     const remote = isSupabaseConfigured ? await fetchProjectTrafficFromSupabase() : null;
     setProjectTraffic(remote && remote.length > 0 ? remote : INITIAL_PROJECT_TRAFFIC);
   }, []);
+
+  /** Cadastra um site (POST /api/ads/projects) e atualiza a telemetria na tela. */
+  const handleRegisterProject = useCallback(
+    async (input: RegisterProjectInput): Promise<RegisterProjectResult> => {
+      let res: Response;
+      try {
+        res = await fetch('/api/ads/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+        });
+      } catch {
+        return { ok: false, project: null, error: 'Servidor do CRM indisponível. Tente de novo em instantes.' };
+      }
+      const data = (await res.json().catch(() => null)) as AdsProjectResponse | null;
+      if (!res.ok || !data?.ok || !data.project) {
+        return {
+          ok: false,
+          project: null,
+          error: data?.error || 'Não foi possível registrar o site. Tente de novo.',
+        };
+      }
+      const project = data.project;
+      setNotice(
+        data.stored === 'memory'
+          ? `Site ${project.name} registrado, mas só na memória do servidor: some ao reiniciar o CRM`
+          : `Site ${project.name} registrado`
+      );
+      await refreshTraffic();
+      return { ok: true, project, error: null };
+    },
+    [refreshTraffic]
+  );
+
+  /** Remove um site do monitoramento (DELETE /api/ads/projects/:slug). */
+  const handleDeleteProject = useCallback(
+    async (slug: string): Promise<DeleteProjectResult> => {
+      let res: Response;
+      try {
+        res = await fetch(`/api/ads/projects/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+      } catch {
+        const error = 'Servidor do CRM indisponível. Tente de novo em instantes.';
+        setNotice(error);
+        return { ok: false, error };
+      }
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!res.ok || !data?.ok) {
+        const error = data?.error || 'Não foi possível remover o site.';
+        setNotice(error);
+        return { ok: false, error };
+      }
+      setNotice('Site removido do monitoramento');
+      await refreshTraffic();
+      return { ok: true, error: null };
+    },
+    [refreshTraffic]
+  );
 
   useEffect(() => {
     if (authUser) void refreshTraffic();
@@ -842,7 +917,7 @@ export function App() {
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#09090B] text-[#FAFAFA]">
+    <div className="bg-hero-grid flex h-dvh w-full overflow-hidden text-[#FAFAFA]">
       {/* Sidebar */}
       <Sidebar
         activeSection={activeSection}
@@ -867,8 +942,8 @@ export function App() {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top Bar */}
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#222226] bg-[#0E0E11] px-4 lg:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#222226] bg-[#0E0E11] px-3 sm:px-4 lg:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -878,27 +953,31 @@ export function App() {
               <Menu className="h-5 w-5" />
             </button>
 
-            <div className="flex items-center gap-2 text-[13px] truncate">
-              <span className="font-medium text-[#71717A]">LabThec Magalhães</span>
-              <span className="text-[#3F3F46]">/</span>
-              <h1 className="font-semibold text-[#FAFAFA] truncate">
+            <div className="flex min-w-0 items-center gap-2 text-[13px]">
+              <span className="hidden font-medium text-[#71717A] sm:inline">
+                LabThec Magalhães
+              </span>
+              <span className="hidden text-[#3F3F46] sm:inline">/</span>
+              <h1 className="truncate font-semibold text-[#FAFAFA]">
                 {SECTION_TITLES[activeSection]}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => setAgentOpen((o) => !o)}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-3 text-xs font-medium transition-colors ${
+              aria-label="Agente IA"
+              className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors sm:px-3 ${
                 agentOpen
                   ? 'border-[#A3E635]/40 bg-[#A3E635]/12 text-[#BEF264]'
                   : 'border-[#27272A] bg-[#141417] text-[#E4E4E7] hover:border-[#3F3F46] hover:text-[#FAFAFA]'
               }`}
             >
               <Bot className="h-3.5 w-3.5 text-[#A3E635]" />
-              <span>Agente IA</span>
+              <span className="hidden sm:inline">Agente IA</span>
+              <span className="sm:hidden">IA</span>
             </button>
 
             <button
@@ -906,10 +985,11 @@ export function App() {
               onClick={() =>
                 setNewClientModal({ open: true, stageId: 'prospeccao' })
               }
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#A3E635] px-3.5 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#BEF264]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#A3E635] px-2.5 text-xs font-semibold text-[#09090B] transition-colors hover:bg-[#BEF264] sm:px-3.5"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Novo cliente</span>
+              <span className="hidden sm:inline">Novo cliente</span>
+              <span className="sm:hidden">Novo</span>
             </button>
           </div>
         </header>
@@ -951,7 +1031,10 @@ export function App() {
               campaigns={adCampaigns}
               projects={projectTraffic}
               hasRealEvents={hasRealEvents}
+              hasRegisteredProjects={hasRegisteredProjects}
               onRefreshTraffic={refreshTraffic}
+              onRegisterProject={handleRegisterProject}
+              onDeleteProject={handleDeleteProject}
               onToggleCampaignStatus={handleToggleCampaignStatus}
               onCreateCampaign={handleCreateCampaign}
             />

@@ -179,9 +179,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => 
   };
 
   return (
-    <div className="flex min-h-screen w-screen bg-[#09090B] text-[#FAFAFA]">
+    <div className="bg-hero-grid flex min-h-dvh w-full text-[#FAFAFA]">
       {/* Left Architectural Column */}
-      <div className="hidden w-[44%] flex-col justify-between border-r border-[#222226] bg-[#0E0E11] p-10 lg:flex">
+      <div className="hidden w-[44%] flex-col justify-between border-r border-[#222226] bg-[#0E0E11]/55 p-10 backdrop-blur-[2px] lg:flex">
         <div className="flex items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#A3E635] text-[#09090B]">
             <svg
@@ -245,7 +245,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => 
       </div>
 
       {/* Right Auth Form */}
-      <div className="flex flex-1 flex-col items-center justify-center p-6">
+      <div className="flex flex-1 flex-col items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-[400px] space-y-6">
           {/* Mobile Brand */}
           <div className="flex items-center gap-2.5 lg:hidden">
@@ -403,7 +403,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onAuthenticated }) => 
                   <Database className="h-3.5 w-3.5 text-[#FBBF24]" />
                   <span>Acesso rápido (modo local sem Supabase)</span>
                 </div>
-                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {OWNERS.slice(0, 2).map((owner) => (
                     <button
                       key={owner.id}
