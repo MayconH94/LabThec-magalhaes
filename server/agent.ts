@@ -1180,6 +1180,57 @@ interface OutscraperPlace {
   reviews?: number;
   category?: string;
   type?: string;
+  borough?: string;
+  neighborhood?: string;
+}
+
+/**
+ * Opções da busca direta (tela Radar). Sem elas, a busca se comporta como a
+ * ferramenta do agente sempre se comportou.
+ */
+export interface ProspectSearchOptions {
+  /** Devolve também `neighborhood` e `website`, e erros sempre em português. */
+  details?: boolean;
+  /** Só vale com `details`; padrão true. */
+  onlyWithoutSite?: boolean;
+  requirePhone?: boolean;
+}
+
+/** Decide se a empresa entra: regra própria de cada fonte, salvo na busca direta. */
+function keepBySite(
+  url: string | null | undefined,
+  agentRule: boolean,
+  options: ProspectSearchOptions
+): boolean {
+  if (!options.details) return agentRule;
+  return options.onlyWithoutSite === false || hasNoOwnWebsite(url);
+}
+
+/** Campos extras da busca direta. `website` null = sem site próprio. */
+function detailFields(
+  options: ProspectSearchOptions,
+  neighborhood: string | undefined,
+  url: string | null | undefined
+): { neighborhood?: string; website?: string | null } {
+  if (!options.details) return {};
+  return {
+    neighborhood: (neighborhood ?? '').trim(),
+    website: hasNoOwnWebsite(url) ? null : (url as string).trim(),
+  };
+}
+
+/** Bairro de um endereço brasileiro ("Rua X, 1 - Bairro, Cidade - UF"); '' se não der. */
+function neighborhoodFromAddress(address: string | undefined): string {
+  return /\s-\s([^,-]+),\s*[^,]+\s-\s[A-Z]{2}\b/.exec(address ?? '')?.[1].trim() ?? '';
+}
+
+/** Filtro de telefone aplicado antes do corte pelo limite. */
+function withRequiredPhone<T extends { phone: string }>(
+  prospects: T[],
+  options: ProspectSearchOptions
+): T[] {
+  if (!options.requirePhone) return prospects;
+  return prospects.filter((p) => p.phone.replace(/\D/g, '').length >= 8);
 }
 
 /** true quando o site é vazio ou aponta só para rede social/atalho. */
@@ -1201,7 +1252,8 @@ async function searchViaOutscraper(
   city: string,
   maxResults: number,
   dedup: DedupKeys,
-  reservation: Extract<QuotaReservation, { allowed: true }>
+  reservation: Extract<QuotaReservation, { allowed: true }>,
+  options: ProspectSearchOptions
 ): Promise<Record<string, unknown>> {
   const baseUrl =
     cleanEnv(process.env.OUTSCRAPER_BASE_URL) || OUTSCRAPER_DEFAULT_URL;
@@ -1263,7 +1315,9 @@ async function searchViaOutscraper(
     const outscraperQuota = recordOutscraperUsage(places.length, query);
 
     const withoutSite = places
-      .filter((p) => hasNoOwnWebsite(p.site ?? p.website))
+      .filter((p) =>
+        keepBySite(p.site ?? p.website, hasNoOwnWebsite(p.site ?? p.website), options)
+      )
       .map((p) => ({
         company: p.name || 'Empresa sem nome',
         phone: p.phone || '',
@@ -1275,6 +1329,7 @@ async function searchViaOutscraper(
         rating: typeof p.rating === 'number' ? p.rating : null,
         reviews: typeof p.reviews === 'number' ? p.reviews : 0,
         segment: p.category || p.type || segment,
+        ...detailFields(options, p.borough || p.neighborhood, p.site ?? p.website),
       }));
 
     // Quem tem telefone vem primeiro (ordem relativa mantida).
@@ -1284,7 +1339,7 @@ async function searchViaOutscraper(
     ];
 
     const { kept, skippedDuplicates } = dropKnownProspects(
-      rawProspects,
+      withRequiredPhone(rawProspects, options),
       dedup,
       maxResults
     );
@@ -1320,7 +1375,8 @@ export async function searchProspectsWithoutWebsite(
   segment: string,
   city: string,
   limit: number,
-  dedup: DedupKeys
+  dedup: DedupKeys,
+  options: ProspectSearchOptions = {}
 ): Promise<Record<string, unknown>> {
   const maxResults = Math.min(10, Math.max(1, Number(limit) || 5));
   const outscraperKey = cleanEnv(process.env.OUTSCRAPER_API_KEY);
@@ -1336,7 +1392,8 @@ export async function searchProspectsWithoutWebsite(
         city,
         maxResults,
         dedup,
-        reservation
+        reservation,
+        options
       );
     }
     // Cota esgotada (ou arquivo de uso ilegível): NÃO chama a Outscraper.
@@ -1345,7 +1402,8 @@ export async function searchProspectsWithoutWebsite(
       segment,
       city,
       maxResults,
-      dedup
+      dedup,
+      options
     );
     return {
       ...fallback,
@@ -1386,7 +1444,9 @@ export async function searchProspectsWithoutWebsite(
         }>;
       };
       const rawProspects = (data.places ?? [])
-        .filter((p) => !p.website || p.website.includes('instagram.com'))
+        .filter((p) =>
+          keepBySite(p.website, !p.website || p.website.includes('instagram.com'), options)
+        )
         .map((p) => ({
           company: p.title ?? 'Empresa sem nome',
           phone: p.phoneNumber ?? '',
@@ -1394,10 +1454,11 @@ export async function searchProspectsWithoutWebsite(
           rating: p.rating ?? null,
           reviews: p.ratingCount ?? 0,
           segment: p.category || segment,
+          ...detailFields(options, neighborhoodFromAddress(p.address), p.website),
         }));
 
       const { kept, skippedDuplicates } = dropKnownProspects(
-        rawProspects,
+        withRequiredPhone(rawProspects, options),
         dedup,
         maxResults
       );
@@ -1412,7 +1473,10 @@ export async function searchProspectsWithoutWebsite(
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Erro ao consultar Serper.',
+        error:
+          !options.details && err instanceof Error
+            ? err.message
+            : 'Erro ao consultar Serper.',
       };
     }
   }
@@ -1449,7 +1513,13 @@ export async function searchProspectsWithoutWebsite(
         }>;
       };
       const rawProspects = (data.places ?? [])
-        .filter((p) => !p.websiteUri || p.websiteUri.includes('instagram.com'))
+        .filter((p) =>
+          keepBySite(
+            p.websiteUri,
+            !p.websiteUri || p.websiteUri.includes('instagram.com'),
+            options
+          )
+        )
         .map((p) => ({
           company: p.displayName?.text ?? 'Empresa sem nome',
           phone: p.nationalPhoneNumber ?? '',
@@ -1457,10 +1527,15 @@ export async function searchProspectsWithoutWebsite(
           rating: p.rating ?? null,
           reviews: p.userRatingCount ?? 0,
           segment,
+          ...detailFields(
+            options,
+            neighborhoodFromAddress(p.formattedAddress),
+            p.websiteUri
+          ),
         }));
 
       const { kept, skippedDuplicates } = dropKnownProspects(
-        rawProspects,
+        withRequiredPhone(rawProspects, options),
         dedup,
         maxResults
       );
@@ -1476,12 +1551,14 @@ export async function searchProspectsWithoutWebsite(
       return {
         ok: false,
         error:
-          err instanceof Error ? err.message : 'Erro ao consultar Google Places.',
+          !options.details && err instanceof Error
+            ? err.message
+            : 'Erro ao consultar Google Places.',
       };
     }
   }
 
-  return searchViaOpenStreetMapScraper(segment, city, maxResults, dedup);
+  return searchViaOpenStreetMapScraper(segment, city, maxResults, dedup, options);
 }
 
 /**
@@ -1565,10 +1642,22 @@ async function queryOverpassWithFallback(
   return null;
 }
 
+interface OsmCandidate {
+  company: string;
+  phone: string;
+  address: string;
+  segment: string;
+  rating?: number | null;
+  reviews?: number;
+  neighborhood?: string;
+  website?: string | null;
+}
+
 async function searchViaNominatimFallback(
   segment: string,
-  city: string
-): Promise<Array<{ company: string; phone: string; address: string; segment: string }>> {
+  city: string,
+  options: ProspectSearchOptions
+): Promise<OsmCandidate[]> {
   const resp = await fetch(
     `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
       `${segment} ${city}`.trim()
@@ -1585,13 +1674,16 @@ async function searchViaNominatimFallback(
     name?: string;
     display_name?: string;
     extratags?: Record<string, string>;
+    address?: Record<string, string>;
   }>;
 
   return items
     .filter((item) => {
       const tags = item.extratags ?? {};
-      const hasSite = Boolean(tags.website || tags['contact:website'] || tags.url);
-      return Boolean(item.name || item.display_name) && !hasSite;
+      const site = tags.website || tags['contact:website'] || tags.url;
+      return (
+        Boolean(item.name || item.display_name) && keepBySite(site, !site, options)
+      );
     })
     .map((item) => {
       const tags = item.extratags ?? {};
@@ -1606,6 +1698,12 @@ async function searchViaNominatimFallback(
         phone,
         address: item.display_name ?? city,
         segment,
+        ...(options.details ? { rating: null, reviews: 0 } : {}),
+        ...detailFields(
+          options,
+          item.address?.suburb || item.address?.neighbourhood,
+          tags.website || tags['contact:website'] || tags.url
+        ),
       };
     });
 }
@@ -1614,7 +1712,8 @@ async function searchViaOpenStreetMapScraper(
   segment: string,
   city: string,
   limit: number,
-  dedup: DedupKeys
+  dedup: DedupKeys,
+  options: ProspectSearchOptions
 ): Promise<Record<string, unknown>> {
   try {
     const nomResp = await fetch(
@@ -1648,7 +1747,10 @@ async function searchViaOpenStreetMapScraper(
     }
 
     const [south, north, west, east] = bbox;
-    const osmFilter = buildOsmFilter(segment);
+    // "barbearia" contém "bar" e cairia em restaurantes. Corrigido só na busca direta.
+    const osmFilter = buildOsmFilter(
+      options.details && /barbearia|barbeiro/i.test(segment) ? 'salão de beleza' : segment
+    );
     const overpassQuery = `
 [out:json][timeout:15];
 (
@@ -1658,12 +1760,7 @@ async function searchViaOpenStreetMapScraper(
 out center 60;
 `;
 
-    let candidates: Array<{
-      company: string;
-      phone: string;
-      address: string;
-      segment: string;
-    }> = [];
+    let candidates: OsmCandidate[] = [];
     let sourceLabel = 'OpenStreetMap Scraper (Gratuito)';
 
     const overData = await queryOverpassWithFallback(overpassQuery);
@@ -1672,10 +1769,8 @@ out center 60;
         .map((el) => el.tags ?? {})
         .filter((tags) => {
           if (!tags.name) return false;
-          const hasSite = Boolean(
-            tags.website || tags['contact:website'] || tags.url
-          );
-          return !hasSite;
+          const site = tags.website || tags['contact:website'] || tags.url;
+          return keepBySite(site, !site, options);
         })
         .map((tags) => {
           const phone =
@@ -1692,16 +1787,26 @@ out center 60;
             phone,
             address,
             segment,
+            ...(options.details ? { rating: null, reviews: 0 } : {}),
+            ...detailFields(
+              options,
+              tags['addr:suburb'] || tags['addr:neighbourhood'],
+              tags.website || tags['contact:website'] || tags.url
+            ),
           };
         });
     } else {
-      candidates = await searchViaNominatimFallback(segment, city);
+      candidates = await searchViaNominatimFallback(segment, city, options);
       sourceLabel = 'OpenStreetMap Nominatim (Fallback)';
     }
 
     // Prioriza empresas que possuem telefone cadastrado
     candidates.sort((a, b) => (b.phone ? 1 : 0) - (a.phone ? 1 : 0));
-    const { kept, skippedDuplicates } = dropKnownProspects(candidates, dedup, limit);
+    const { kept, skippedDuplicates } = dropKnownProspects(
+      withRequiredPhone(candidates, options),
+      dedup,
+      limit
+    );
 
     return {
       ok: true,
@@ -1714,7 +1819,7 @@ out center 60;
     return {
       ok: false,
       error:
-        err instanceof Error
+        !options.details && err instanceof Error
           ? err.message
           : 'Erro ao executar scraper gratuito no OpenStreetMap.',
     };

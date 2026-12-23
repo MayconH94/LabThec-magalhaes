@@ -16,6 +16,7 @@ import {
   getOwnerById,
 } from '../data/initialData';
 import { Avatar } from './Avatar';
+import { WhatsAppButton } from './WhatsAppButton';
 
 interface ClientDrawerProps {
   client: ClientCard | null;
@@ -25,6 +26,7 @@ interface ClientDrawerProps {
   onDelete: (clientId: string) => void;
   onAddNote: (clientId: string, content: string) => void;
   onTriggerAgent: (client: ClientCard) => void;
+  onWhatsApp: (client: ClientCard) => void;
 }
 
 export const ClientDrawer: React.FC<ClientDrawerProps> = ({
@@ -35,6 +37,7 @@ export const ClientDrawer: React.FC<ClientDrawerProps> = ({
   onDelete,
   onAddNote,
   onTriggerAgent,
+  onWhatsApp,
 }) => {
   const [form, setForm] = useState<ClientCard | null>(client);
   const [noteInput, setNoteInput] = useState('');
@@ -81,7 +84,7 @@ export const ClientDrawer: React.FC<ClientDrawerProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className="font-tabular text-[11px] font-medium text-[#71717A]">
-                #{client.id.replace('cli-', '')}
+                #{client.id.replace(/^cli-/, '').slice(0, 6)}
               </span>
               <span className="text-[#3F3F46]">·</span>
               <span className="truncate text-[11px] font-medium text-[#A1A1AA]">
@@ -97,6 +100,12 @@ export const ClientDrawer: React.FC<ClientDrawerProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <WhatsAppButton
+              client={form}
+              onOpen={onWhatsApp}
+              variant="labeled"
+              className="h-auto py-1.5"
+            />
             <button
               type="button"
               onClick={() => onTriggerAgent(form)}

@@ -14,13 +14,18 @@ import {
 } from '@dnd-kit/core';
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { Search } from 'lucide-react';
-import type { ClientCard, Owner, Priority, StageId } from '../types/crm';
+import type { ClientCard, CrmActivity, Owner, Priority, StageId } from '../types/crm';
 import { PIPELINE_STAGES, formatBRL } from '../data/initialData';
+import { getClientHealth } from '../lib/followups';
 import { KanbanColumn } from './KanbanColumn';
 import { KanbanCard } from './KanbanCard';
+import type { ClientHealthInfo } from './HealthBadges';
 
 interface KanbanBoardProps {
   clients: ClientCard[];
+  activities: CrmActivity[];
+  today: string;
+  onWhatsApp: (client: ClientCard) => void;
   owners: Owner[];
   onSetClients: React.Dispatch<React.SetStateAction<ClientCard[]>>;
   onStageCommitted: (
@@ -42,12 +47,21 @@ const PRIORITY_FILTERS: Array<{ value: Priority | 'todas'; label: string }> = [
 
 export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   clients,
+  activities,
+  today,
+  onWhatsApp,
   owners,
   onSetClients,
   onStageCommitted,
   onSelectClient,
   onQuickAdd,
 }) => {
+  const healthById = useMemo(() => {
+    const map = new Map<string, ClientHealthInfo>();
+    for (const client of clients) map.set(client.id, getClientHealth(client, activities, today));
+    return map;
+  }, [clients, activities, today]);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [ownerFilter, setOwnerFilter] = useState<string>('todos');
   const [priorityFilter, setPriorityFilter] = useState<Priority | 'todas'>('todas');
@@ -347,6 +361,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                 clients={clientsByStage[stage.id]}
                 onSelectClient={onSelectClient}
                 onQuickAdd={onQuickAdd}
+                healthById={healthById}
+                onWhatsApp={onWhatsApp}
               />
             ))}
           </div>

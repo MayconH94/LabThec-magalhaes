@@ -17,6 +17,11 @@ import {
   registerDedupProspect,
   registerTrackedProject,
 } from './server/supabaseServer';
+import {
+  getProspectQuota,
+  parseProspectSearchInput,
+  runProspectSearch,
+} from './server/prospectSearch';
 import { extractInboundMessages } from './server/whatsappWebhook';
 
 dotenv.config();
@@ -69,6 +74,33 @@ async function startServer() {
     } catch (err) {
       console.error('Erro no /api/agent/operate:', err);
       res.status(500).json({ error: friendlyAgentError(err) });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Radar de Leads — busca direta de prospects, sem passar pelo chat do agente
+  // ---------------------------------------------------------------------------
+  app.get('/api/prospects/quota', (_req, res) => {
+    try {
+      res.json(getProspectQuota());
+    } catch (err) {
+      console.error('Erro no /api/prospects/quota:', err);
+      res.status(500).json({ ok: false, error: 'Falha ao consultar a cota.' });
+    }
+  });
+
+  app.post('/api/prospects/search', async (req, res) => {
+    try {
+      const parsed = parseProspectSearchInput(req.body);
+      if (!parsed.ok) {
+        res.status(400).json({ ok: false, error: parsed.error });
+        return;
+      }
+      const result = await runProspectSearch(parsed.value);
+      res.status(result.ok ? 200 : 502).json(result);
+    } catch (err) {
+      console.error('Erro no /api/prospects/search:', err);
+      res.status(502).json({ ok: false, error: 'Falha ao buscar empresas. Tente novamente.' });
     }
   });
 

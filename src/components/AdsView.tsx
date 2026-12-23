@@ -406,7 +406,7 @@ export const AdsView: React.FC<AdsViewProps> = ({
             className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#27272A] bg-[#141417] px-3 text-xs font-medium text-[#FAFAFA] hover:border-[#A3E635]/50 hover:text-[#A3E635]"
           >
             <Plus className="h-3.5 w-3.5" />
-            Nova campanha ADS
+            Nova campanha
           </button>
         </div>
       </div>
@@ -829,7 +829,7 @@ export const AdsView: React.FC<AdsViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#222226] px-4 py-3 sm:px-5 sm:py-3.5">
           <div>
             <h3 className="text-sm font-semibold text-[#FAFAFA]">
-              Campanhas de ADS e Fontes de Tráfego
+              Campanhas e Fontes de Tráfego
             </h3>
             <p className="text-xs text-[#71717A]">
               Controle de verba, cliques, entradas no site e conversão para teste grátis

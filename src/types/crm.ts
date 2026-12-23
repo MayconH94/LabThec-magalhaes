@@ -7,7 +7,14 @@ export type StageId =
 
 export type Priority = 'alta' | 'media' | 'baixa';
 export type ActivityType = 'ligacao' | 'reuniao' | 'proposta' | 'email';
-export type NavSection = 'funil' | 'clientes' | 'atividades' | 'relatorios' | 'ads';
+export type NavSection =
+  | 'hoje'
+  | 'funil'
+  | 'clientes'
+  | 'radar'
+  | 'atividades'
+  | 'relatorios'
+  | 'ads';
 
 export type AdChannel =
   | 'Google Ads'

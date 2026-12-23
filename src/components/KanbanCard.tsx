@@ -10,17 +10,23 @@ import {
   getPriorityLabel,
 } from '../data/initialData';
 import { Avatar } from './Avatar';
+import { HealthBadges, type ClientHealthInfo } from './HealthBadges';
+import { WhatsAppButton } from './WhatsAppButton';
 
 interface KanbanCardProps {
   client: ClientCard;
   onSelect: (client: ClientCard) => void;
   isOverlay?: boolean;
+  health?: ClientHealthInfo;
+  onWhatsApp?: (client: ClientCard) => void;
 }
 
 export const KanbanCard: React.FC<KanbanCardProps> = ({
   client,
   onSelect,
   isOverlay = false,
+  health,
+  onWhatsApp,
 }) => {
   const {
     attributes,
@@ -110,6 +116,8 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
         <span className="font-tabular">{formatDateBR(client.expectedClose)}</span>
       </div>
 
+      <HealthBadges client={client} health={health} className="mt-2" />
+
       {/* Next Step */}
       {client.nextStep && (
         <div className="mt-2.5 flex items-start gap-1.5 rounded bg-[#0E0E11] px-2 py-1.5 text-[11px] text-[#A1A1AA] border border-[#222226]">
@@ -131,9 +139,12 @@ export const KanbanCard: React.FC<KanbanCardProps> = ({
             {owner.shortName}
           </span>
         </div>
-        <span className="font-tabular text-[10px] text-[#52525B]">
-          #{client.id.replace('cli-', '')}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onWhatsApp && <WhatsAppButton client={client} onOpen={onWhatsApp} />}
+          <span className="font-tabular text-[10px] text-[#52525B]">
+            #{client.id.replace(/^cli-/, '').slice(0, 6)}
+          </span>
+        </div>
       </div>
     </div>
   );

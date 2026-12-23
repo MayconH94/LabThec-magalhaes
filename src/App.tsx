@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Menu, Plus, RotateCcw, X } from 'lucide-react';
+import { Bot, Menu, Plus, RotateCcw, Search, X } from 'lucide-react';
 import type {
   AdCampaign,
   ClientCard,
@@ -39,6 +39,21 @@ import { ClientDrawer } from './components/ClientDrawer';
 import { NewClientModal } from './components/NewClientModal';
 import { AgentPanel } from './components/AgentPanel';
 import { LoginScreen } from './components/LoginScreen';
+import { MyDayView, type DayScope } from './components/MyDayView';
+import { CommandPalette } from './components/CommandPalette';
+import { WhatsAppModal } from './components/WhatsAppModal';
+import { canonicalPhone } from './lib/whatsapp';
+import { makeId } from './lib/ids';
+import { loadMonthlyGoal, saveMonthlyGoal } from './lib/goal';
+import { addDaysISO, todayISO } from './lib/dates';
+import { RadarView } from './components/RadarView';
+import {
+  buildRadarNote,
+  getRadarInfo,
+  splitNewProspects,
+  type RadarProspect,
+} from './lib/radar';
+import { getDayPlan } from './lib/followups';
 import {
   deleteClientInSupabase,
   fetchAdCampaignsFromSupabase,
@@ -90,14 +105,6 @@ const WHATSAPP_POLL_MS = 15_000;
 // IDs de eventos já aplicados ficam salvos: um reload não reaplica uma resposta antiga
 const WHATSAPP_PROCESSED_KEY = 'labthec_crm_wa_processed_v1';
 
-/** Telefone só com dígitos, sem DDI 55 e sem o 9º dígito do celular (tolera os dois formatos). */
-function canonicalPhone(raw: string | undefined | null): string {
-  let d = (raw ?? '').replace(/\D/g, '');
-  if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
-  if (d.length === 11 && d[2] === '9') d = d.slice(0, 2) + d.slice(3);
-  return d;
-}
-
 const STORAGE_KEYS = {
   authUser: 'labthec_crm_auth_user_v1',
   clients: 'vertice_crm_clients_v1',
@@ -109,11 +116,13 @@ const STORAGE_KEYS = {
 };
 
 const SECTION_TITLES: Record<NavSection, string> = {
+  hoje: 'Meu dia',
   funil: 'Funil de Vendas',
   clientes: 'Clientes',
+  radar: 'Radar de Leads',
   atividades: 'Atividades',
   relatorios: 'Relatórios',
-  ads: 'ADS & Tráfego',
+  ads: 'Analytics',
 };
 
 interface UndoToastState {
@@ -165,7 +174,12 @@ export function App() {
   const waProcessedRef = useRef<Set<string>>(
     new Set(loadFromStorage<string[]>(WHATSAPP_PROCESSED_KEY, []))
   );
-  const [activeSection, setActiveSection] = useState<NavSection>('funil');
+  const [activeSection, setActiveSection] = useState<NavSection>('hoje');
+  const [today, setToday] = useState<string>(() => todayISO());
+  const [monthlyGoal, setMonthlyGoal] = useState<number>(() => loadMonthlyGoal(MONTHLY_GOAL));
+  const [dayScope, setDayScope] = useState<DayScope>('meus');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [whatsAppClientId, setWhatsAppClientId] = useState<string | null>(null);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
     loadFromStorage(STORAGE_KEYS.sidebarCollapsed, false)
   );
@@ -487,6 +501,50 @@ export function App() {
     [activities]
   );
 
+  // a data de "hoje" acompanha a virada do dia com a aba aberta
+  useEffect(() => {
+    const timer = window.setInterval(() => setToday(todayISO()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Ctrl+K / Cmd+K abre a busca rápida
+  useEffect(() => {
+    if (!authUser) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [authUser]);
+
+  // só quem existe na equipe tem "Meus"; no Supabase o id do login pode não ser um dono do CRM
+  const currentOwnerId = useMemo(
+    () => OWNERS.find((o) => o.id === authUser?.id)?.id ?? null,
+    [authUser]
+  );
+  const dayOwnerId = dayScope === 'meus' && currentOwnerId ? currentOwnerId : undefined;
+  const todayCount = useMemo(() => {
+    const plan = getDayPlan(clients, activities, today, dayOwnerId);
+    return plan.overdue.length + plan.dueToday.length;
+  }, [clients, activities, today, dayOwnerId]);
+  const radarCount = useMemo(
+    () => clients.reduce((n, c) => (getRadarInfo(c) ? n + 1 : n), 0),
+    [clients]
+  );
+
+  const whatsAppClient = useMemo(
+    () => clients.find((c) => c.id === whatsAppClientId) ?? null,
+    [clients, whatsAppClientId]
+  );
+
+  const handleChangeMonthlyGoal = (value: number) => {
+    saveMonthlyGoal(value);
+    setMonthlyGoal(loadMonthlyGoal(value));
+  };
+
   const handleStageCommitted = useCallback(
     (
       clientId: string,
@@ -535,7 +593,7 @@ export function App() {
 
   const handleAddNote = (clientId: string, content: string) => {
     const note = {
-      id: `note-${Date.now()}`,
+      id: makeId('note'),
       authorId: authUser?.id ?? CURRENT_USER.id,
       content,
       createdAt: nowFormatted(),
@@ -553,13 +611,87 @@ export function App() {
   ) => {
     const created: ClientCard = {
       ...data,
-      id: `cli-${Date.now().toString().slice(-5)}`,
-      createdAt: new Date().toISOString().slice(0, 10),
+      id: makeId('cli'),
+      createdAt: todayISO(),
       notes: [],
     };
     setClients((prev) => [created, ...prev]);
     void upsertClientInSupabase(created);
     registerDedupInBackground(created.company, created.phone, created.id);
+  };
+
+  /** Cria os clientes aprovados na prévia do CSV e grava cada um (Supabase + deduplicação). */
+  const handleImportClients = (list: Array<Omit<ClientCard, 'id' | 'createdAt' | 'notes'>>) => {
+    if (list.length === 0) return;
+    const created: ClientCard[] = list.map((data) => ({
+      ...data,
+      id: makeId('cli'),
+      createdAt: todayISO(),
+      notes: [],
+    }));
+    setClients((prev) => [...created, ...prev]);
+    for (const client of created) {
+      void upsertClientInSupabase(client);
+      registerDedupInBackground(client.company, client.phone, client.id);
+    }
+    setNotice(
+      created.length === 1 ? '1 cliente importado' : `${created.length} clientes importados`
+    );
+  };
+
+  /**
+   * Leads do Radar entram direto em Prospecção, sem repetir quem já está no funil.
+   * A nota "[Radar] …" só é gravada depois que o cliente existe no banco (chave estrangeira).
+   */
+  const handleAddRadarProspects = (
+    prospects: RadarProspect[]
+  ): { created: number; existing: number } => {
+    const { fresh, existing } = splitNewProspects(prospects, clientsRef.current);
+    if (fresh.length === 0) return { created: 0, existing };
+
+    const ownerId = currentOwnerId ?? OWNERS[0].id;
+    const authorId = authUser?.id ?? CURRENT_USER.id;
+    const stamp = nowFormatted();
+    const created: ClientCard[] = fresh.map((p) => ({
+      id: makeId('cli'),
+      company: p.company,
+      contactName: 'A definir',
+      contactRole: '',
+      email: '',
+      phone: p.phone,
+      segment: p.segment || 'Comércio local',
+      value: 0,
+      stageId: 'prospeccao',
+      priority: 'media',
+      ownerId,
+      expectedClose: addDaysISO(todayISO(), 30),
+      nextStep: 'Realizar contato inicial',
+      createdAt: todayISO(),
+      notes: [{ id: makeId('note'), authorId, content: buildRadarNote(p), createdAt: stamp }],
+    }));
+
+    clientsRef.current = [...created, ...clientsRef.current];
+    setClients((prev) => [...created, ...prev]);
+    for (const client of created) {
+      void upsertClientInSupabase(client)
+        .then(() => insertNoteInSupabase(client.id, client.notes[0]))
+        .catch(() => {});
+      registerDedupInBackground(client.company, client.phone, client.id);
+    }
+    setNotice(
+      created.length === 1
+        ? '1 lead do Radar adicionado em Prospecção'
+        : `${created.length} leads do Radar adicionados em Prospecção`
+    );
+    return { created: created.length, existing };
+  };
+
+  /** O WhatsApp já foi aberto em outra aba (quem envia é o usuário); aqui só o registro opcional. */
+  const handleWhatsAppOpened = (client: ClientCard, message: string, registerNote: boolean) => {
+    if (!registerNote) return;
+    const preview = message.length > 500 ? `${message.slice(0, 500)}…` : message;
+    handleAddNote(client.id, `WhatsApp aberto com a mensagem: ${preview}`);
+    setNotice(`Anotação registrada em ${client.company}`);
   };
 
   const handleChangeStageFromTable = (clientId: string, stageId: StageId) => {
@@ -594,7 +726,7 @@ export function App() {
   ) => {
     const created: CrmActivity = {
       ...data,
-      id: `act-${Date.now().toString().slice(-5)}`,
+      id: makeId('act'),
       completed: false,
     };
     setActivities((prev) => [created, ...prev]);
@@ -633,7 +765,7 @@ export function App() {
       case 'create_client': {
         if (!p.company || !p.contactName || !p.stageId) return;
         const created: ClientCard = {
-          id: `cli-${Date.now().toString().slice(-5)}`,
+          id: makeId('cli'),
           company: p.company,
           contactName: p.contactName,
           contactRole: p.contactRole || 'Decisor',
@@ -646,7 +778,7 @@ export function App() {
           ownerId: p.ownerId || CURRENT_USER.id,
           expectedClose: p.expectedClose || '2027-01-20',
           nextStep: p.nextStep || 'Realizar contato inicial',
-          createdAt: new Date().toISOString().slice(0, 10),
+          createdAt: todayISO(),
           notes: [],
         };
         setClients((prev) => [created, ...prev]);
@@ -686,7 +818,7 @@ export function App() {
       case 'add_client_note': {
         if (!p.clientId || !p.noteContent) return;
         const note = {
-          id: `note-${Date.now()}`,
+          id: makeId('note'),
           authorId: CURRENT_USER.id,
           content: p.noteContent,
           createdAt: nowFormatted(),
@@ -703,7 +835,7 @@ export function App() {
         if (!p.clientId || !p.activityTitle || !p.activityType || !p.dueDate)
           return;
         const created: CrmActivity = {
-          id: `act-${Date.now().toString().slice(-5)}`,
+          id: makeId('act'),
           clientId: p.clientId,
           title: p.activityTitle,
           type: p.activityType,
@@ -757,7 +889,7 @@ export function App() {
 
   const handleSendAgentMessage = async (text: string) => {
     const userMsg: AgentChatMessage = {
-      id: `msg-${Date.now()}`,
+      id: makeId('msg'),
       role: 'user',
       content: text,
       timestamp: nowFormatted().slice(11),
@@ -778,7 +910,7 @@ export function App() {
           clients,
           activities,
           mode: agentMode,
-          currentDate: new Date().toISOString().slice(0, 10),
+          currentDate: todayISO(),
         }),
       });
 
@@ -795,7 +927,7 @@ export function App() {
       }
 
       const assistantMsg: AgentChatMessage = {
-        id: `msg-${Date.now() + 1}`,
+        id: makeId('msg'),
         role: 'assistant',
         content: data.reply || 'Concluído.',
         timestamp: nowFormatted().slice(11),
@@ -808,7 +940,7 @@ export function App() {
       setAgentMessages((prev) => [
         ...prev,
         {
-          id: `msg-${Date.now() + 1}`,
+          id: makeId('msg'),
           role: 'assistant',
           content: `Não foi possível concluir: ${message}`,
           timestamp: nowFormatted().slice(11),
@@ -899,7 +1031,7 @@ export function App() {
   const handleCreateCampaign = (data: Omit<AdCampaign, 'id'>) => {
     const created: AdCampaign = {
       ...data,
-      id: `camp-${Date.now().toString().slice(-5)}`,
+      id: makeId('camp'),
     };
     setAdCampaigns((prev) => [created, ...prev]);
     void upsertAdCampaignInSupabase(created);
@@ -927,14 +1059,17 @@ export function App() {
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
         counts={{
+          hoje: todayCount,
           funil: clients.length,
           clientes: clients.length,
+          radar: radarCount,
           atividades: pendingActivitiesCount,
           relatorios: 0,
           ads: adCampaigns.filter((c) => c.status === 'ativa').length,
         }}
         closedWonValue={closedWonValue}
-        monthlyGoal={MONTHLY_GOAL}
+        monthlyGoal={monthlyGoal}
+        onChangeMonthlyGoal={handleChangeMonthlyGoal}
         currentUser={authUser}
         onLogout={() => void handleLogout()}
       />
@@ -967,6 +1102,20 @@ export function App() {
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Busca rápida (Ctrl+K)"
+              title="Busca rápida (Ctrl+K)"
+              className="inline-flex h-9 select-none items-center gap-2 rounded-md border border-[#27272A] bg-[#141417] px-2.5 text-xs text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">Buscar…</span>
+              <kbd className="hidden rounded border border-[#27272A] px-1.5 py-0.5 text-[10px] text-[#71717A] md:inline">
+                Ctrl K
+              </kbd>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setAgentOpen((o) => !o)}
               aria-label="Agente IA"
               className={`inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors sm:px-3 ${
@@ -996,9 +1145,28 @@ export function App() {
 
         {/* Active View */}
         <main className="flex-1 overflow-hidden">
+          {activeSection === 'hoje' && (
+            <MyDayView
+              clients={clients}
+              activities={activities}
+              owners={OWNERS}
+              today={today}
+              currentOwnerId={currentOwnerId}
+              scope={dayScope}
+              onChangeScope={setDayScope}
+              userName={authUser.shortName || authUser.name}
+              onToggleActivity={handleToggleActivity}
+              onCreateActivity={handleCreateActivity}
+              onSelectClient={(c) => setSelectedClientId(c.id)}
+              onWhatsApp={(c) => setWhatsAppClientId(c.id)}
+            />
+          )}
           {activeSection === 'funil' && (
             <KanbanBoard
               clients={clients}
+              activities={activities}
+              today={today}
+              onWhatsApp={(c) => setWhatsAppClientId(c.id)}
               owners={OWNERS}
               onSetClients={setClients}
               onStageCommitted={handleStageCommitted}
@@ -1009,8 +1177,20 @@ export function App() {
           {activeSection === 'clientes' && (
             <ClientsTableView
               clients={clients}
+              owners={OWNERS}
+              defaultOwnerId={currentOwnerId ?? OWNERS[0].id}
               onSelectClient={(c) => setSelectedClientId(c.id)}
               onChangeStage={handleChangeStageFromTable}
+              onWhatsApp={(c) => setWhatsAppClientId(c.id)}
+              onImportClients={handleImportClients}
+            />
+          )}
+          {activeSection === 'radar' && (
+            <RadarView
+              clients={clients}
+              activities={activities}
+              onAddProspects={handleAddRadarProspects}
+              onReview={(c) => setSelectedClientId(c.id)}
             />
           )}
           {activeSection === 'atividades' && (
@@ -1068,6 +1248,26 @@ export function App() {
         onDelete={handleDeleteClient}
         onAddNote={handleAddNote}
         onTriggerAgent={handleTriggerAgentForClient}
+        onWhatsApp={(c) => setWhatsAppClientId(c.id)}
+      />
+
+      {/* WhatsApp com modelos (abre o wa.me; quem envia é o usuário) */}
+      <WhatsAppModal
+        client={whatsAppClient}
+        senderName={authUser.shortName || authUser.name}
+        onClose={() => setWhatsAppClientId(null)}
+        onOpened={handleWhatsAppOpened}
+      />
+
+      {/* Busca rápida Ctrl+K */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        clients={clients}
+        onSelectClient={(c) => setSelectedClientId(c.id)}
+        onGoToSection={setActiveSection}
+        onNewClient={() => setNewClientModal({ open: true, stageId: 'prospeccao' })}
+        onOpenAgent={() => setAgentOpen(true)}
       />
 
       {/* New Client Modal */}

@@ -15,6 +15,7 @@ import {
   getActivityTypeLabel,
   getOwnerById,
 } from '../data/initialData';
+import { todayISO } from '../lib/dates';
 import { Avatar } from './Avatar';
 
 interface ActivitiesViewProps {
@@ -47,7 +48,7 @@ export const ActivitiesView: React.FC<ActivitiesViewProps> = ({
   const [title, setTitle] = useState('');
   const [clientId, setClientId] = useState(clients[0]?.id ?? '');
   const [type, setType] = useState<ActivityType>('ligacao');
-  const [dueDate, setDueDate] = useState('2026-12-23');
+  const [dueDate, setDueDate] = useState(() => todayISO());
   const [ownerId, setOwnerId] = useState(owners[0]?.id ?? 'owner-1');
 
   const clientMap = useMemo(() => {

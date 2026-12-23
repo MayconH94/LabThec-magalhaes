@@ -5,12 +5,15 @@ import { Plus } from 'lucide-react';
 import type { ClientCard, PipelineStage, StageId } from '../types/crm';
 import { formatBRL } from '../data/initialData';
 import { KanbanCard } from './KanbanCard';
+import type { ClientHealthInfo } from './HealthBadges';
 
 interface KanbanColumnProps {
   stage: PipelineStage;
   clients: ClientCard[];
   onSelectClient: (client: ClientCard) => void;
   onQuickAdd: (stageId: StageId) => void;
+  healthById?: Map<string, ClientHealthInfo>;
+  onWhatsApp?: (client: ClientCard) => void;
 }
 
 const STAGE_DOT_COLORS: Record<StageId, string> = {
@@ -26,6 +29,8 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   clients,
   onSelectClient,
   onQuickAdd,
+  healthById,
+  onWhatsApp,
 }) => {
   const { setNodeRef, isOver } = useDroppable({
     id: stage.id,
@@ -92,6 +97,8 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
               key={client.id}
               client={client}
               onSelect={onSelectClient}
+              health={healthById?.get(client.id)}
+              onWhatsApp={onWhatsApp}
             />
           ))}
         </SortableContext>

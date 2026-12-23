@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
-import type { ClientCard, StageId } from '../types/crm';
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, FileDown, Search, Upload } from 'lucide-react';
+import type { ClientCard, Owner, StageId } from '../types/crm';
 import {
   PIPELINE_STAGES,
   formatBRL,
@@ -8,12 +8,21 @@ import {
   getOwnerById,
   getPriorityLabel,
 } from '../data/initialData';
+import { csvTemplate, exportClientsCsv } from '../lib/csv';
+import { todayISO } from '../lib/dates';
 import { Avatar } from './Avatar';
+import { CsvImportModal } from './CsvImportModal';
+import { downloadTextFile } from './downloadFile';
+import { WhatsAppButton } from './WhatsAppButton';
 
 interface ClientsTableViewProps {
   clients: ClientCard[];
+  owners: Owner[];
+  defaultOwnerId: string;
   onSelectClient: (client: ClientCard) => void;
   onChangeStage: (clientId: string, stageId: StageId) => void;
+  onWhatsApp: (client: ClientCard) => void;
+  onImportClients: (clients: Array<Omit<ClientCard, 'id' | 'createdAt' | 'notes'>>) => void;
 }
 
 type SortField = 'company' | 'value' | 'stageId' | 'priority' | 'expectedClose';
@@ -31,9 +40,14 @@ const PRIORITY_ORDER = { alta: 3, media: 2, baixa: 1 };
 
 export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
   clients,
+  owners,
+  defaultOwnerId,
   onSelectClient,
   onChangeStage,
+  onWhatsApp,
+  onImportClients,
 }) => {
+  const [importOpen, setImportOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [sortField, setSortField] = useState<SortField>('value');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -82,6 +96,13 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
 
   const totalFilteredValue = rows.reduce((sum, c) => sum + c.value, 0);
 
+  const handleExport = () =>
+    downloadTextFile(`clientes-${todayISO()}.csv`, exportClientsCsv(rows, owners));
+  const handleTemplate = () => downloadTextFile('modelo-clientes.csv', csvTemplate());
+
+  const toolButton =
+    'inline-flex h-9 items-center gap-1.5 rounded-md border border-[#27272A] bg-[#141417] px-2.5 text-xs font-medium text-[#E4E4E7] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA] select-none';
+
   const renderSortIcon = (field: SortField) => {
     if (sortField !== field) {
       return <ArrowUpDown className="h-3.5 w-3.5 text-[#71717A]" />;
@@ -108,7 +129,7 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-[#A1A1AA]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#A1A1AA]">
           <span>
             <strong className="font-tabular font-semibold text-[#FAFAFA]">
               {rows.length}
@@ -122,8 +143,40 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
               {formatBRL(totalFilteredValue)}
             </strong>
           </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={rows.length === 0}
+              title={`Baixa os ${rows.length} clientes exibidos`}
+              className={`${toolButton} disabled:cursor-not-allowed disabled:opacity-40`}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Exportar CSV
+            </button>
+            <button type="button" onClick={handleTemplate} className={toolButton}>
+              <FileDown className="h-3.5 w-3.5" />
+              Baixar modelo
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#A3E635]/40 bg-[#A3E635]/10 px-2.5 text-xs font-semibold text-[#BEF264] transition-colors hover:bg-[#A3E635]/20 select-none"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Importar CSV
+            </button>
+          </div>
         </div>
       </div>
+
+      <CsvImportModal
+        open={importOpen}
+        existing={clients}
+        defaultOwnerId={defaultOwnerId}
+        onClose={() => setImportOpen(false)}
+        onConfirm={onImportClients}
+      />
 
       {/* Mobile Card List */}
       <div className="flex-1 space-y-2.5 overflow-y-auto md:hidden">
@@ -170,6 +223,7 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
                 </select>
 
                 <div className="flex items-center gap-2.5 text-xs">
+                  <WhatsAppButton client={client} onOpen={onWhatsApp} variant="icon" className="h-8 w-8" />
                   <span
                     className={
                       client.priority === 'alta'
@@ -272,10 +326,15 @@ export const ClientsTableView: React.FC<ClientsTableViewProps> = ({
                   className="cursor-pointer transition-colors hover:bg-[#18181B]"
                 >
                   <td className="px-4 py-3">
-                    <div className="font-medium text-[#FAFAFA]">{client.company}</div>
-                    <div className="text-xs text-[#71717A]">
-                      {client.contactName}
-                      {client.contactRole ? ` · ${client.contactRole}` : ''}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-medium text-[#FAFAFA]">{client.company}</div>
+                        <div className="text-xs text-[#71717A]">
+                          {client.contactName}
+                          {client.contactRole ? ` · ${client.contactRole}` : ''}
+                        </div>
+                      </div>
+                      <WhatsAppButton client={client} onOpen={onWhatsApp} variant="icon" className="h-7 w-7" />
                     </div>
                   </td>
                   <td className="px-4 py-3 text-xs text-[#A1A1AA]">{client.segment}</td>
